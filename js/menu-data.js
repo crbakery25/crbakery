@@ -120,7 +120,7 @@ window.MENU = {
             { id: "mm-cookies-12", label: "Dozen",      price: 18 },
             { id: "mm-cookies-24", label: "2 dozen",    price: 32 }
           ] },
-        { id: "mexican-wedding", name: "Mexican Wedding Cookies", description: "A buttery, crumbly cookie made with toasted pecans that melts in your mouth with every bite. Each one is rolled in a thick, snowy coat of powdered sugar. Delicate, nutty, and a timeless holiday favorite.", image: "", alt: "", paymentLink: "",
+        { id: "mexican-wedding", name: "Mexican Wedding Cookies", description: "A buttery, crumbly cookie made with toasted pecans that melts in your mouth with every bite. Each one is rolled in a thick, snowy coat of powdered sugar. Delicate, nutty, and a timeless holiday favorite.", image: "images/mexican-wedding.jpg", alt: "Mexican wedding cookies coated in powdered sugar on a green tray", paymentLink: "",
           allergyShort: "Contains nuts", allergy: "Contains tree nuts (pecans). Not suitable for anyone with a nut allergy.",
           sizes: [
             { id: "mexican-wedding-6",  label: "Half dozen", price: 10 },
