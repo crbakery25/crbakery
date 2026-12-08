@@ -30,6 +30,24 @@
   }
   var MENU = window.MENU || { sections: [] };
 
+  /* Scheduled changes, applied once when the page loads (dates are the visitor's local day):
+     - an item with priceFrom: { date: "YYYY-MM-DD", price: 50 } switches to that price on that day
+     - an item with availableFrom / availableUntil shows only between those days
+     - a section with availableFrom shows from that day (availableUntil is handled further down) */
+  (function applySchedule() {
+    var d = new Date();
+    var today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    MENU.sections = MENU.sections.filter(function (s) { return !s.availableFrom || today >= s.availableFrom; });
+    MENU.sections.forEach(function (s) {
+      s.items = s.items.filter(function (it) {
+        return (!it.availableFrom || today >= it.availableFrom) && (!it.availableUntil || today <= it.availableUntil);
+      });
+      s.items.forEach(function (it) {
+        if (it.priceFrom && today >= it.priceFrom.date) it.price = it.priceFrom.price;
+      });
+    });
+  })();
+
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 

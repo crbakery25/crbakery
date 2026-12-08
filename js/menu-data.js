@@ -7,6 +7,8 @@
    - alt:         optional short description of the photo, for screen readers
    - regularPrice: optional, for a sale: the usual price, shown crossed out next to price.
                   promoShort is a small badge on the card (e.g. "$15 off launch"); promo is a line in the pop-up.
+   - priceFrom:   optional scheduled price change: priceFrom: { date: "YYYY-MM-DD", price: 50 }
+   - availableFrom / availableUntil (on an item): optional first and last day the item is shown
    - paymentLink: optional, reserved for a Stripe Payment Link later
    - images:      optional, for more than one photo: images: [{ src: "images/a.jpg", alt: "..." }, ...]
                   Customers can swipe through them (or use the arrows) on the menu.
@@ -16,7 +18,7 @@
                   each size instead: sizes: [{ id: "x-6", label: "Half dozen", price: 10 }, ...]
                   The menu shows one photo with every size and price; the order form gets a line per size.
 
-   A section can also be a limited-time special. Add:
+   A section can also start on a set day (availableFrom: "YYYY-MM-DD") or be a limited-time special. Add:
    - availableUntil: "YYYY-MM-DD"  (the last day it is offered; the whole
                      section disappears from the site by itself the day after)
    - note:          optional line shown under the section heading
@@ -70,21 +72,25 @@ window.MENU = {
       description: "Handcrafted 9-inch artisanal rounds, sold as whole cakes.",
       layout: "cards",
       items: [
+        { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 65, availableFrom: "2027-01-01",
+          description: "Here for a limited time only.",
+          image: "images/pomegranate-cheesecake.jpg", alt: "Cheesecake topped with pomegranate pur\u00e9e and pomegranate seeds, next to an opened pomegranate", paymentLink: "" },
         { id: "blueberry-crumble", name: "Blueberry Crumble", price: 60, description: "A creamy cheesecake with real blueberries throughout, baked in a homemade buttery graham cracker crust. Topped with homemade blueberry glaze, fresh fruit, and a homemade crumble, then finished with a drizzle of lemon white chocolate ganache. Bright, rich, and bursting with blueberry flavor.", image: "images/blueberry-crumble.jpg", alt: "Blueberry cheesecake with crumb topping and a white drizzle", paymentLink: "" },
         { id: "apple-crumble",     name: "Apple Crumble",     price: 60, description: "A creamy cheesecake swirled with homemade caramel apples, baked in our signature homemade graham cracker crust. Topped with more caramel apples and a homemade crumble. Warm, buttery, and full of caramel apple flavor.", image: "images/apple-crumble-v2.jpg", alt: "Cheesecake with a golden crumb topping", paymentLink: "" },
-        { id: "fresh-strawberry",  name: "Fresh Strawberry",  price: 50, description: "A creamy cheesecake filled with bites of real strawberries, baked in our signature homemade graham cracker crust. Topped with fresh strawberries and a glossy strawberry glaze we make from real fruit. Sweet, fresh, and bursting with strawberry flavor.", image: "images/fresh-strawberry.jpg", alt: "Cheesecake topped with fresh strawberries and glaze", paymentLink: "" },
-        { id: "berry-bliss",       name: "Berry Bliss",       price: 45, description: "Creamy blueberry cheesecake baked in a buttery graham cracker crust, finished with a glossy strawberry glaze, fresh strawberries, and plump blueberries. Rich, smooth, and bursting with berry flavor.", image: "images/berry-bliss.jpg", alt: "Cheesecake topped with glazed strawberries and fresh blueberries", paymentLink: "" },
-        { id: "classic-blueberry", name: "Classic Blueberry", price: 40, description: "A creamy cheesecake with real blueberries throughout, baked in our signature homemade graham cracker crust. Topped with fresh blueberries and a glossy blueberry glaze. A timeless favorite, simple and full of blueberry flavor.", image: "images/classic-blueberry.jpg", alt: "Cheesecake topped with glossy blueberries", paymentLink: "" },
-        { id: "zesty-lemon",       name: "Zesty Lemon",       price: 40, description: "A creamy cheesecake infused with bright, natural lemon flavor, baked in our signature homemade graham cracker crust. Topped with a silky homemade lemon curd, swirls of whipped cream, and fresh lemon wedges. Tangy, refreshing, and just the right amount of sweet.", image: "images/zesty-lemon.jpg", alt: "Lemon cheesecake with whipped cream and lemon slices", paymentLink: "" },
-        { id: "triple-berry",      name: "Triple Berry",      price: 40, description: "A creamy cheesecake packed with real blueberries, raspberries, and blackberries throughout, baked in our signature homemade graham cracker crust. Topped with a homemade triple berry sauce and fresh berries. Juicy, vibrant, and three times the berry flavor.", image: "images/triple-berry.jpg", alt: "Cheesecake topped with raspberries, blackberries, and blueberries", paymentLink: "" },
-        { id: "raspberry",         name: "Raspberry",         price: 40, description: "A creamy cheesecake with real raspberries throughout, baked in our signature homemade graham cracker crust. Topped with a homemade raspberry sauce and fresh raspberries. Sweet, tart, and full of bright raspberry flavor.", image: "images/raspberry.jpg", alt: "Cheesecake topped with fresh raspberries", paymentLink: "" },
-        { id: "peach",             name: "Peach",             price: 40, description: "A creamy cheesecake swirled with homemade peach sauce, tender peaches, and buttery crumble throughout, baked in our signature homemade graham cracker crust. Topped with more of our peach sauce, a golden homemade crumble, and real peach slices. Like peach cobbler and cheesecake in every bite.", image: "images/peach.jpg", alt: "Cheesecake topped with peach slices", paymentLink: "" }
+        { id: "fresh-strawberry",  name: "Fresh Strawberry",  price: 50, priceFrom: { date: "2027-01-01", price: 60 }, description: "A creamy cheesecake filled with bites of real strawberries, baked in our signature homemade graham cracker crust. Topped with fresh strawberries and a glossy strawberry glaze we make from real fruit. Sweet, fresh, and bursting with strawberry flavor.", image: "images/fresh-strawberry.jpg", alt: "Cheesecake topped with fresh strawberries and glaze", paymentLink: "" },
+        { id: "berry-bliss",       name: "Berry Bliss",       price: 45, priceFrom: { date: "2027-01-01", price: 55 }, description: "Creamy blueberry cheesecake baked in a buttery graham cracker crust, finished with a glossy strawberry glaze, fresh strawberries, and plump blueberries. Rich, smooth, and bursting with berry flavor.", image: "images/berry-bliss.jpg", alt: "Cheesecake topped with glazed strawberries and fresh blueberries", paymentLink: "" },
+        { id: "triple-berry",      name: "Triple Berry",      price: 40, priceFrom: { date: "2027-01-01", price: 55 }, description: "A creamy cheesecake packed with real blueberries, raspberries, and blackberries throughout, baked in our signature homemade graham cracker crust. Topped with a homemade triple berry sauce and fresh berries. Juicy, vibrant, and three times the berry flavor.", image: "images/triple-berry.jpg", alt: "Cheesecake topped with raspberries, blackberries, and blueberries", paymentLink: "" },
+        { id: "raspberry",         name: "Raspberry",         price: 40, priceFrom: { date: "2027-01-01", price: 50 }, description: "A creamy cheesecake with real raspberries throughout, baked in our signature homemade graham cracker crust. Topped with a homemade raspberry sauce and fresh raspberries. Sweet, tart, and full of bright raspberry flavor.", image: "images/raspberry.jpg", alt: "Cheesecake topped with fresh raspberries", paymentLink: "" },
+        { id: "peach",             name: "Peach",             price: 40, priceFrom: { date: "2027-01-01", price: 50 }, description: "A creamy cheesecake swirled with homemade peach sauce, tender peaches, and buttery crumble throughout, baked in our signature homemade graham cracker crust. Topped with more of our peach sauce, a golden homemade crumble, and real peach slices. Like peach cobbler and cheesecake in every bite.", image: "images/peach.jpg", alt: "Cheesecake topped with peach slices", paymentLink: "" },
+        { id: "classic-blueberry", name: "Classic Blueberry", price: 40, priceFrom: { date: "2027-01-01", price: 50 }, description: "A creamy cheesecake with real blueberries throughout, baked in our signature homemade graham cracker crust. Topped with fresh blueberries and a glossy blueberry glaze. A timeless favorite, simple and full of blueberry flavor.", image: "images/classic-blueberry.jpg", alt: "Cheesecake topped with glossy blueberries", paymentLink: "" },
+        { id: "zesty-lemon",       name: "Zesty Lemon",       price: 40, priceFrom: { date: "2027-01-01", price: 45 }, description: "A creamy cheesecake infused with bright, natural lemon flavor, baked in our signature homemade graham cracker crust. Topped with a silky homemade lemon curd, swirls of whipped cream, and fresh lemon wedges. Tangy, refreshing, and just the right amount of sweet.", image: "images/zesty-lemon.jpg", alt: "Lemon cheesecake with whipped cream and lemon slices", paymentLink: "" }
       ]
     },
     {
       id: "half-and-half",
       title: "Best of Both: Half & Half",
       description: "Can't decide? Get the best of both worlds in one round.",
+      availableUntil: "2026-12-31",   // Half & Half cakes are retired starting 2027
       layout: "rows",
       items: [
         { id: "blueberry-apple-crumble",          name: "Blueberry & Apple Crumble",          price: 60, description: "Two of our crumbles in one round: half Blueberry Crumble, with real blueberries, homemade blueberry glaze and a lemon white chocolate ganache drizzle, and half Apple Crumble, with homemade caramel apples. Both topped with our homemade crumble on our signature graham cracker crust.", image: "images/blueberry-apple-crumble.jpg", alt: "Half blueberry, half apple crumble cheesecake", paymentLink: "" },
