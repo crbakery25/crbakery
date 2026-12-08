@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=36">
+  <link rel="stylesheet" href="css/styles.css?v=37">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -48,6 +48,18 @@
         </div>
       </div>
     </section>
+
+    <div class="wrap notice-wrap" data-show-until="2026-12-31">
+      <aside class="price-notice" role="note" data-show-until="2026-12-31">
+        <span class="price-notice-icon" aria-hidden="true">&#10052;</span>
+        <div>
+          <p class="price-notice-title">A note from CR Bakery</p>
+          <p>Thank you for an amazing year! Every cheesecake is still made completely from scratch, with homemade graham cracker crusts, real fruit, and glazes and sauces made in our kitchen. As the cost of fresh berries and quality ingredients keeps going up, some cheesecake prices will be updated on <strong>January 1, 2027</strong>.</p>
+          <p class="price-notice-cta">Current prices stay the same through December 31, so it's a great time to order for the holidays! <a href="contact.html#order">Order now</a></p>
+          <p class="price-notice-sign">Thank you for supporting a small, local, from-scratch bakery. &mdash; Cesar</p>
+        </div>
+      </aside>
+    </div>
 
     <section class="section section--seasonal" data-hide-if-empty="seasonal">
       <div class="wrap">
@@ -157,7 +169,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 70;
+      var v = 71;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });

@@ -269,6 +269,10 @@
       if (s) el.innerHTML = itemsHTML(s);
     });
     /* A home page section for a limited-time menu section disappears once that section ends */
+    /* Notices with an end date (data-show-until="YYYY-MM-DD") hide themselves the day after */
+    $all("[data-show-until]").forEach(function (el) {
+      if (todayISO() > el.getAttribute("data-show-until")) el.hidden = true;
+    });
     $all("[data-hide-if-empty]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-hide-if-empty"));
       el.hidden = !s;
