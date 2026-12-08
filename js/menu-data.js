@@ -5,6 +5,8 @@
    - description: optional, shown in the pop-up when a customer clicks the item's photo or name
    - image:       optional, e.g. "images/peach.jpg" (a placeholder shows until you add one)
    - alt:         optional short description of the photo, for screen readers
+   - regularPrice: optional, for a sale: the usual price, shown crossed out next to price.
+                  promoShort is a small badge on the card (e.g. "$15 off launch"); promo is a line in the pop-up.
    - paymentLink: optional, reserved for a Stripe Payment Link later
    - images:      optional, for more than one photo: images: [{ src: "images/a.jpg", alt: "..." }, ...]
                   Customers can swipe through them (or use the arrows) on the menu.
@@ -23,6 +25,20 @@ window.MENU = {
   sections: [
     {
       id: "seasonal",
+      title: "Christmas Menu",
+      description: "Holiday treats, here for December only.",
+      availableUntil: "2026-12-31",
+      note: "Available through December 31.",
+      layout: "cards",
+      items: [
+        { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 50, regularPrice: 65,
+          promoShort: "$15 off launch", promo: "Christmas launch special: $15 off. Regularly $65.",
+          description: "Our newest cheesecake, made completely from scratch. A rich, velvety cheesecake swirled with our homemade pomegranate pur\u00e9e, baked in our signature homemade graham cracker crust, then finished with a glossy layer of more pomegranate pur\u00e9e and a generous crown of jewel-bright pomegranate seeds. Sweet, tangy, and bursting with festive color.",
+          image: "images/pomegranate-cheesecake.jpg", alt: "Cheesecake topped with pomegranate pur\u00e9e and pomegranate seeds, next to an opened pomegranate", paymentLink: "" }
+      ]
+    },
+    {
+      id: "fall-2026",
       title: "Seasonal Menu",
       description: "Here for a limited time only.",
       availableUntil: "2026-11-30",

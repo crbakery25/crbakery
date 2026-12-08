@@ -98,11 +98,18 @@
     return item.allergy ? '<p class="allergy-badge"><span aria-hidden="true">\u26A0\uFE0E</span> ' + esc(item.allergyShort || "Allergy warning") + "</p>" : "";
   }
 
+  /* Price, or a sale price with the regular price crossed out (regularPrice in menu-data.js) */
+  function priceHTML(item, cls) {
+    if (!item.regularPrice) return '<span class="' + cls + '">' + money(item.price) + "</span>";
+    return '<span class="' + cls + ' price--sale"><s aria-label="Regular price ' + money(item.regularPrice) + '">' + money(item.regularPrice) + "</s> " +
+      money(item.price) + "</span>" + (item.promoShort ? '<span class="promo-line"><span class="promo-badge">' + esc(item.promoShort) + "</span></span>" : "");
+  }
+
   function cardHTML(item) {
     if (item.images && item.images.length > 1) {
       return '<div class="card" data-item="' + esc(item.id) + '">' + galleryHTML(item) +
         '<a class="card-body card-link" href="' + orderHref(item) + '"><h3>' + esc(item.name) + "</h3>" +
-        (item.sizes ? sizesHTML(item) : '<span class="price">' + money(item.price) + "</span>") +
+        (item.sizes ? sizesHTML(item) : priceHTML(item, "price")) +
         allergyBadge(item) +
         (item.fillings ? '<p class="card-fillings">' + item.fillings.map(function (f) { return esc(f.name); }).join(" \u00B7 ") + "</p>" : "") +
         (item.mixAndMatch ? '<p class="card-fillings card-mix">Mix &amp; match fillings in any box</p>' : "") +
@@ -111,7 +118,7 @@
     return '<a class="card" data-item="' + esc(item.id) + '" href="' + orderHref(item) + '">' +
       '<div class="card-photo">' + photo(item) + "</div>" +
       '<div class="card-body"><h3>' + esc(item.name) + "</h3>" +
-      (item.sizes ? sizesHTML(item) : '<span class="price">' + money(item.price) + "</span>") +
+      (item.sizes ? sizesHTML(item) : priceHTML(item, "price")) +
       allergyBadge(item) +
       (item.fillings ? '<p class="card-fillings">' + item.fillings.map(function (f) { return esc(f.name); }).join(" \u00B7 ") + "</p>" : "") +
       (item.mixAndMatch ? '<p class="card-fillings card-mix">Mix &amp; match fillings in any box</p>' : "") +
@@ -128,7 +135,7 @@
     return '<a class="row" data-item="' + esc(item.id) + '" href="' + orderHref(item) + '">' + thumb +
       '<span class="row-name">' + esc(item.name) + "</span>" +
       '<span class="row-leader" aria-hidden="true"></span>' +
-      '<span class="price">' + money(item.price) + "</span></a>";
+      priceHTML(item, "price") + "</a>";
   }
 
   function itemsHTML(section) {
@@ -231,7 +238,8 @@
       '<div class="pop-photo">' + popPhotoHTML(item) + "</div>" +
       '<div class="pop-text">' +
       '<h2 id="pop-title">' + esc(item.name) + "</h2>" +
-      (item.sizes ? sizesHTML(item) : '<p class="pop-price price">' + money(item.price) + "</p>") +
+      (item.sizes ? sizesHTML(item) : '<p class="pop-price">' + priceHTML(item, "price") + "</p>") +
+      (item.promo ? '<p class="promo-note">' + esc(item.promo) + "</p>" : "") +
       (item.description ? '<p class="pop-desc">' + esc(item.description) + "</p>" : "") +
       (item.allergy ? '<p class="allergy-note" role="note"><strong>Allergy warning:</strong> ' + esc(item.allergy) + "</p>" : "") +
       '<a class="btn btn-solid pop-order" href="' + orderHref(item) + '">' + (item.sizes ? "Choose a size and order" : "Add to order") + "</a>" +
@@ -266,6 +274,8 @@
       el.hidden = !s;
       var note = s && $("[data-section-note]", el);
       if (note && s.note) note.textContent = (s.description ? s.description + " " : "") + s.note;
+      var title = s && $("[data-section-title]", el);
+      if (title) title.textContent = s.title;
     });
     $all("[data-min-price]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-min-price"));
@@ -732,7 +742,7 @@
       var chosenDay = dates.filter(function (d) { return d.iso === dateSel.value; })[0] || {};
       var fd = new FormData(form);
       var name = (fd.get("first_name") + " " + fd.get("last_name")).trim();
-      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each)"; }).join("\n");
+      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")"; }).join("\n");
       var record = {
         name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: "Pickup", prepay: true,
         date: fd.get("date"), time: fd.get("time"), payment: "Venmo (prepayment required)", notes: fd.get("notes") || "",
@@ -821,7 +831,7 @@
       return '<div class="order-group"><h3>' + esc(s.title) + "</h3>" + rows.map(function (it) {
         byId[it.id] = it;
         return '<div class="order-row" data-id="' + esc(it.id) + '"' + (it.parent ? ' data-parent="' + esc(it.parent) + '"' : "") + ">" +
-          '<div class="order-name">' + esc(it.name) + '<span class="order-price">' + money(it.price) + "</span>" +
+          '<div class="order-name">' + esc(it.name) + '<span class="order-price">' + (it.regularPrice ? "<s>" + money(it.regularPrice) + "</s> " : "") + money(it.price) + "</span>" +
           (it.allergy ? '<span class="order-allergy">\u26A0\uFE0E ' + esc(it.allergyShort || "Allergy warning") + "</span>" : "") + "</div>" +
           '<div class="stepper">' +
           '<button type="button" data-step="-1" aria-label="Remove one ' + esc(it.name) + '">\u2212</button>' +
@@ -1093,7 +1103,7 @@
 
     function summary(ls) {
       var sub = ls.reduce(function (sum, l) { return sum + l.qty * l.item.price; }, 0);
-      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each)"; }).join("\n");
+      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")"; }).join("\n");
       var total = sub, fee = 0;
       if (fulfillment() === "delivery" && !tooFar) {
         fee = quote ? quote.fee : dv.baseFee; total += fee;
