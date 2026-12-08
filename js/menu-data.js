@@ -33,7 +33,7 @@ window.MENU = {
       items: [
         { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 50, regularPrice: 65,
           promoShort: "$15 off launch", promo: "Christmas launch special: $15 off. Regularly $65.",
-          description: "Our newest cheesecake, made completely from scratch. A rich, velvety cheesecake swirled with our homemade pomegranate pur\u00e9e, baked in our signature homemade graham cracker crust, then finished with a glossy layer of more pomegranate pur\u00e9e and a generous crown of jewel-bright pomegranate seeds. Sweet, tangy, and bursting with festive color.",
+          description: "Our newest cheesecake, made completely from scratch. A rich, velvety cheesecake blended with our homemade pomegranate pur\u00e9e for real pomegranate flavor in every bite, baked in our signature homemade graham cracker crust, then finished with a glossy layer of more pomegranate pur\u00e9e and a generous crown of jewel-bright pomegranate seeds. Sweet, tangy, and bursting with festive color.",
           image: "images/pomegranate-cheesecake.jpg", alt: "Cheesecake topped with pomegranate pur\u00e9e and pomegranate seeds, next to an opened pomegranate", paymentLink: "" }
       ]
     },
