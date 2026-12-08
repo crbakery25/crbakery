@@ -44,6 +44,8 @@
       });
       s.items.forEach(function (it) {
         if (it.priceFrom && today >= it.priceFrom.date) it.price = it.priceFrom.price;
+        /* A sale with an end date (saleUntil) drops its crossed-out price and badges the day after */
+        if (it.saleUntil && today > it.saleUntil) { delete it.regularPrice; delete it.promoShort; delete it.promo; }
       });
     });
   })();
