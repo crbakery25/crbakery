@@ -273,6 +273,10 @@
     $all("[data-show-until]").forEach(function (el) {
       if (todayISO() > el.getAttribute("data-show-until")) el.hidden = true;
     });
+    /* ...and ones with a start date (data-show-from) appear on that day */
+    $all("[data-show-from]").forEach(function (el) {
+      el.hidden = todayISO() < el.getAttribute("data-show-from");
+    });
     $all("[data-hide-if-empty]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-hide-if-empty"));
       el.hidden = !s;
