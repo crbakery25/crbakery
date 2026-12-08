@@ -161,6 +161,23 @@ window.MENU = {
             { src: "images/bread-bundle-sliced.jpg", alt: "Both loaves sliced: banana nut on the left, banana bread on the right" }
           ] }
       ]
+    },
+    {
+      id: "toppings",
+      title: "Toppings on the Side",
+      description: "Add a homemade real-fruit topping to any cheesecake. Each comes in an 8 oz cup, enough for a whole 9-inch cake. Keep refrigerated.",
+      availableFrom: "2027-01-01",
+      layout: "rows",
+      items: [
+        { id: "topping-lemon-curd", name: "Lemon Curd", price: 7, description: "Silky homemade lemon curd, bright and tangy. Contains eggs and butter." },
+        { id: "topping-caramel-apple", name: "Caramel Apple", price: 7, description: "Tender apples cooked in our homemade caramel." },
+        { id: "topping-peach", name: "Peach Pur\u00e9e", price: 7, description: "Homemade purée made with real peaches." },
+        { id: "topping-strawberry", name: "Strawberry Pur\u00e9e", price: 8, description: "Homemade purée made with real strawberries." },
+        { id: "topping-blueberry", name: "Blueberry Pur\u00e9e", price: 8, description: "Homemade purée made with real blueberries." },
+        { id: "topping-triple-berry", name: "Triple Berry Pur\u00e9e", price: 10, description: "Homemade purée made with real blueberries, raspberries, and blackberries." },
+        { id: "topping-raspberry", name: "Raspberry Pur\u00e9e", price: 10, description: "Homemade purée made with real raspberries." },
+        { id: "topping-pomegranate", name: "Pomegranate Pur\u00e9e", price: 10, description: "Our signature homemade purée made with real pomegranates." }
+      ]
     }
   ]
 };
