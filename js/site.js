@@ -30,6 +30,42 @@
   }
   var MENU = window.MENU || { sections: [] };
 
+  /* Scheduled changes, applied once when the page loads (dates are the visitor's local day):
+     - an item with priceFrom: { date: "YYYY-MM-DD", price: 50 } switches to that price on that day
+     - an item with availableFrom / availableUntil shows only between those days
+     - a section with availableFrom shows from that day (availableUntil is handled further down) */
+  (function applySchedule() {
+    var d = new Date();
+    var today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    MENU.sections = MENU.sections.filter(function (s) { return !s.availableFrom || today >= s.availableFrom; });
+    MENU.sections.forEach(function (s) {
+      s.items = s.items.filter(function (it) {
+        return (!it.availableFrom || today >= it.availableFrom) && (!it.availableUntil || today <= it.availableUntil);
+      });
+      s.items.forEach(function (it) {
+        if (it.priceFrom && today >= it.priceFrom.date) it.price = it.priceFrom.price;
+        /* A sale with an end date (saleUntil) drops its crossed-out price and badges the day after */
+        if (it.saleUntil && today > it.saleUntil) { delete it.regularPrice; delete it.promoShort; delete it.promo; }
+      });
+    });
+    /* A section with smallerOf: "<section id>" lists that section's items in a smaller size, using
+       its own prices (prices: { itemId: price }). Items without a price there are left out. */
+    MENU.sections.forEach(function (s) {
+      if (!s.smallerOf) return;
+      var from = MENU.sections.filter(function (x) { return x.id === s.smallerOf; })[0];
+      s.items = from ? from.items.filter(function (it) { return s.prices[it.id] != null; }).map(function (it) {
+        return { id: s.id + "-" + it.id, name: it.name, sizeLabel: s.sizeLabel, price: s.prices[it.id],
+          description: it.description, image: it.image, alt: it.alt, images: it.images, allergy: it.allergy, allergyShort: it.allergyShort };
+      }) : [];
+    });
+    MENU.sections = MENU.sections.filter(function (s) { return !s.smallerOf || s.items.length; });
+    /* Bundle deal on a section (e.g. $10 off two 6-inch cakes), active from..until (inclusive) */
+    MENU.sections.forEach(function (s) {
+      var p = s.bundleDeal;
+      s.dealActive = !!(p && today >= (p.from || "0000-00-00") && today <= p.until);
+    });
+  })();
+
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
@@ -98,11 +134,18 @@
     return item.allergy ? '<p class="allergy-badge"><span aria-hidden="true">\u26A0\uFE0E</span> ' + esc(item.allergyShort || "Allergy warning") + "</p>" : "";
   }
 
+  /* Price, or a sale price with the regular price crossed out (regularPrice in menu-data.js) */
+  function priceHTML(item, cls) {
+    if (!item.regularPrice) return '<span class="' + cls + '">' + money(item.price) + "</span>";
+    return '<span class="' + cls + ' price--sale"><s aria-label="Regular price ' + money(item.regularPrice) + '">' + money(item.regularPrice) + "</s> " +
+      money(item.price) + "</span>" + (item.promoShort ? '<span class="promo-line"><span class="promo-badge">' + esc(item.promoShort) + "</span></span>" : "");
+  }
+
   function cardHTML(item) {
     if (item.images && item.images.length > 1) {
       return '<div class="card" data-item="' + esc(item.id) + '">' + galleryHTML(item) +
         '<a class="card-body card-link" href="' + orderHref(item) + '"><h3>' + esc(item.name) + "</h3>" +
-        (item.sizes ? sizesHTML(item) : '<span class="price">' + money(item.price) + "</span>") +
+        (item.sizes ? sizesHTML(item) : priceHTML(item, "price")) +
         allergyBadge(item) +
         (item.fillings ? '<p class="card-fillings">' + item.fillings.map(function (f) { return esc(f.name); }).join(" \u00B7 ") + "</p>" : "") +
         (item.mixAndMatch ? '<p class="card-fillings card-mix">Mix &amp; match fillings in any box</p>' : "") +
@@ -111,7 +154,7 @@
     return '<a class="card" data-item="' + esc(item.id) + '" href="' + orderHref(item) + '">' +
       '<div class="card-photo">' + photo(item) + "</div>" +
       '<div class="card-body"><h3>' + esc(item.name) + "</h3>" +
-      (item.sizes ? sizesHTML(item) : '<span class="price">' + money(item.price) + "</span>") +
+      (item.sizes ? sizesHTML(item) : priceHTML(item, "price")) +
       allergyBadge(item) +
       (item.fillings ? '<p class="card-fillings">' + item.fillings.map(function (f) { return esc(f.name); }).join(" \u00B7 ") + "</p>" : "") +
       (item.mixAndMatch ? '<p class="card-fillings card-mix">Mix &amp; match fillings in any box</p>' : "") +
@@ -128,12 +171,12 @@
     return '<a class="row" data-item="' + esc(item.id) + '" href="' + orderHref(item) + '">' + thumb +
       '<span class="row-name">' + esc(item.name) + "</span>" +
       '<span class="row-leader" aria-hidden="true"></span>' +
-      '<span class="price">' + money(item.price) + "</span></a>";
+      priceHTML(item, "price") + "</a>";
   }
 
   function itemsHTML(section) {
     if (section.layout === "rows") {
-      var thumbs = section.items.some(function (i) { return i.image; });
+      var thumbs = !section.noThumbs && section.items.some(function (i) { return i.image; });
       return section.items.map(function (i) { return rowHTML(i, thumbs); }).join("");
     }
     return section.items.map(cardHTML).join("");
@@ -167,8 +210,10 @@
     if (!root) return;
     root.innerHTML = activeSections().map(function (s) {
       return '<section class="menu-section' + (s.availableUntil ? " menu-section--special" : "") + '" id="' + esc(s.id) + '">' +
-        '<div class="section-head"><h2>' + esc(s.title) + "</h2>" +
+        '<div class="section-head"><h2>' + esc(s.title) +
+        (s.dealActive ? ' <span class="promo-badge promo-badge--head">' + esc(s.bundleDeal.short) + "</span>" : "") + "</h2>" +
         (s.description ? "<p>" + esc(s.description) + "</p>" : "") +
+        (s.dealActive ? '<p class="promo-note promo-note--section">' + esc(s.bundleDeal.text) + "</p>" : "") +
         (s.note ? '<p class="section-note">' + esc(s.note) + "</p>" : "") + "</div>" +
         '<div class="' + (s.layout === "rows" ? "rows" : "cards") + '">' + itemsHTML(s) + "</div></section>";
     }).join("");
@@ -230,8 +275,9 @@
     $(".pop-inner", pop).innerHTML =
       '<div class="pop-photo">' + popPhotoHTML(item) + "</div>" +
       '<div class="pop-text">' +
-      '<h2 id="pop-title">' + esc(item.name) + "</h2>" +
-      (item.sizes ? sizesHTML(item) : '<p class="pop-price price">' + money(item.price) + "</p>") +
+      '<h2 id="pop-title">' + esc(item.name) + (item.sizeLabel ? ' <span class="pop-size">' + esc(item.sizeLabel) + "</span>" : "") + "</h2>" +
+      (item.sizes ? sizesHTML(item) : '<p class="pop-price">' + priceHTML(item, "price") + "</p>") +
+      (item.promo ? '<p class="promo-note">' + esc(item.promo) + "</p>" : "") +
       (item.description ? '<p class="pop-desc">' + esc(item.description) + "</p>" : "") +
       (item.allergy ? '<p class="allergy-note" role="note"><strong>Allergy warning:</strong> ' + esc(item.allergy) + "</p>" : "") +
       '<a class="btn btn-solid pop-order" href="' + orderHref(item) + '">' + (item.sizes ? "Choose a size and order" : "Add to order") + "</a>" +
@@ -261,11 +307,30 @@
       if (s) el.innerHTML = itemsHTML(s);
     });
     /* A home page section for a limited-time menu section disappears once that section ends */
+    /* Notices with an end date (data-show-until="YYYY-MM-DD") hide themselves the day after */
+    $all("[data-show-until]").forEach(function (el) {
+      if (todayISO() > el.getAttribute("data-show-until")) el.hidden = true;
+    });
+    /* ...and ones with a start date (data-show-from) appear on that day */
+    $all("[data-show-from]").forEach(function (el) {
+      el.hidden = todayISO() < el.getAttribute("data-show-from");
+    });
     $all("[data-hide-if-empty]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-hide-if-empty"));
       el.hidden = !s;
       var note = s && $("[data-section-note]", el);
       if (note && s.note) note.textContent = (s.description ? s.description + " " : "") + s.note;
+      var title = s && $("[data-section-title]", el);
+      if (title) title.textContent = s.title;
+    });
+    /* Home page strip: show a section's bundle deal while it runs */
+    $all("[data-deal-note]").forEach(function (el) {
+      var s = findSection(el.getAttribute("data-deal-note"));
+      if (s && s.dealActive) { el.textContent = s.bundleDeal.text; el.hidden = false; }
+    });
+    $all("[data-deal-badge]").forEach(function (el) {
+      var s = findSection(el.getAttribute("data-deal-badge"));
+      if (s && s.dealActive) { el.textContent = s.bundleDeal.short; el.hidden = false; }
     });
     $all("[data-min-price]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-min-price"));
@@ -369,6 +434,7 @@
     var word = isDelivery ? "Delivery" : "Pickup";
 
     var rows = o.items.map(function (l) {
+      if (l.price < 0) return '<div class="breakdown-row is-discount"><span>' + esc(l.name) + "</span><span>\u2212" + money(l.qty * -l.price) + "</span></div>";
       return '<div class="breakdown-row"><span>' + l.qty + "&nbsp;&times;&nbsp;" + esc(l.name) +
         "</span><span>" + money(l.qty * l.price) + "</span></div>";
     }).join("");
@@ -404,7 +470,10 @@
     }).join("");
 
     var sent = new Date(o.sentAt || Date.now());
-    root.innerHTML =
+    var spamTip = '<aside class="spam-tip no-print" role="note"><span class="spam-tip-icon" aria-hidden="true">\u2709\uFE0E</span>' +
+      "<p><strong>Watch for our confirmation email.</strong> CR Bakery will email " + (o.email ? "<strong>" + esc(o.email) + "</strong>" : "you") +
+      " to confirm your order. If you don't see it soon, please check your <strong>spam or junk folder</strong> and mark it as \u201cNot spam\u201d so you don't miss future updates.</p></aside>";
+    root.innerHTML = spamTip +
       '<div class="print-only print-title"><p class="print-brand">CR Bakery</p>' +
         "<p>Order sent " + esc(sent.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })) + "</p></div>" +
       '<div class="confirm-grid">' +
@@ -732,7 +801,7 @@
       var chosenDay = dates.filter(function (d) { return d.iso === dateSel.value; })[0] || {};
       var fd = new FormData(form);
       var name = (fd.get("first_name") + " " + fd.get("last_name")).trim();
-      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each)"; }).join("\n");
+      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")"; }).join("\n");
       var record = {
         name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: "Pickup", prepay: true,
         date: fd.get("date"), time: fd.get("time"), payment: "Venmo (prepayment required)", notes: fd.get("notes") || "",
@@ -814,14 +883,17 @@
       s.items.forEach(function (it) {
         if (it.sizes) {
           it.sizes.forEach(function (z) { rows.push({ id: z.id, name: it.name + ", " + z.label, price: z.price, parent: it.id, allergy: it.allergy, allergyShort: it.allergyShort }); });
+        } else if (it.sizeLabel) {
+          rows.push({ id: it.id, name: it.name + " (" + it.sizeLabel + ")", price: it.price, allergy: it.allergy, allergyShort: it.allergyShort });
         } else {
           rows.push(it);
         }
       });
-      return '<div class="order-group"><h3>' + esc(s.title) + "</h3>" + rows.map(function (it) {
+      return '<div class="order-group"><h3>' + esc(s.title) + "</h3>" +
+        (s.dealActive ? '<p class="promo-note promo-note--form">\u2605 ' + esc(s.bundleDeal.text) + "</p>" : "") + rows.map(function (it) {
         byId[it.id] = it;
         return '<div class="order-row" data-id="' + esc(it.id) + '"' + (it.parent ? ' data-parent="' + esc(it.parent) + '"' : "") + ">" +
-          '<div class="order-name">' + esc(it.name) + '<span class="order-price">' + money(it.price) + "</span>" +
+          '<div class="order-name">' + esc(it.name) + '<span class="order-price">' + (it.regularPrice ? "<s>" + money(it.regularPrice) + "</s> " : "") + money(it.price) + "</span>" +
           (it.allergy ? '<span class="order-allergy">\u26A0\uFE0E ' + esc(it.allergyShort || "Allergy warning") + "</span>" : "") + "</div>" +
           '<div class="stepper">' +
           '<button type="button" data-step="-1" aria-label="Remove one ' + esc(it.name) + '">\u2212</button>' +
@@ -842,9 +914,23 @@
     }
 
     function lines() {
-      return $all(".order-row", host).map(function (row) {
+      var ls = $all(".order-row", host).map(function (row) {
         return { item: byId[row.getAttribute("data-id")], qty: rowQty(row) };
       }).filter(function (l) { return l.qty > 0; });
+      return applyBundleDeals(ls);
+    }
+
+    /* Bundle deals: e.g. $10 off once the order has two 6-inch cakes (limited per order) */
+    function applyBundleDeals(ls) {
+      var out = ls.slice();
+      activeSections().forEach(function (s) {
+        if (!s.dealActive) return;
+        var d = s.bundleDeal, ids = s.items.map(function (i) { return i.id; }), n = 0;
+        ls.forEach(function (l) { if (ids.indexOf(l.item.id) !== -1) n += l.qty; });
+        var times = Math.min(Math.floor(n / d.count), d.maxPerOrder || 1);
+        if (times > 0) out.push({ item: { id: s.id + "-deal", name: d.label, price: -d.off, discount: true }, qty: times });
+      });
+      return out;
     }
 
     function subtotal() {
@@ -864,6 +950,9 @@
       if (breakdownEl) {
         if (ls.length) {
           var rows = ls.map(function (l) {
+            if (l.item.discount) {
+              return '<div class="breakdown-row is-discount"><span>' + esc(l.item.name) + "</span><span>\u2212" + money(l.qty * -l.item.price) + "</span></div>";
+            }
             return '<div class="breakdown-row"><span>' + l.qty + "&nbsp;&times;&nbsp;" + esc(l.item.name) +
               "</span><span>" + money(l.qty * l.item.price) + "</span></div>";
           }).join("");
@@ -1093,7 +1182,10 @@
 
     function summary(ls) {
       var sub = ls.reduce(function (sum, l) { return sum + l.qty * l.item.price; }, 0);
-      var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each)"; }).join("\n");
+      var text = ls.map(function (l) {
+        if (l.item.discount) return l.item.name + ": -" + money(l.qty * -l.item.price);
+        return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")";
+      }).join("\n");
       var total = sub, fee = 0;
       if (fulfillment() === "delivery" && !tooFar) {
         fee = quote ? quote.fee : dv.baseFee; total += fee;
