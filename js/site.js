@@ -393,15 +393,15 @@
 
   /* Order confirmation: the sent order is kept in this browser tab only (sessionStorage) */
   var CONFIRM_KEY = "crbLastOrder";
-  /* Turns a held time (or hot food boxes) into a booking. Sent as plain text so the browser doesn't need
-     a separate permission check first, and waited for (up to 4 seconds) before leaving the page, so the
-     booking isn't lost when the page changes. Always resolves. */
+  /* Turns a held time (or hot food boxes) into a booking, and is waited for (up to 6 seconds) before
+     leaving the page so the booking isn't lost when the page changes. (No keepalive: some browsers refuse
+     keepalive requests that need a permission check first, which silently dropped bookings.) Always resolves. */
   function confirmHold(path, token) {
     if (!token || !SITE.bookingApi) return Promise.resolve();
-    var done = fetch(SITE.bookingApi.replace(/\/$/, "") + path, {
-      method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ token: token }), keepalive: true
+    var done = fetch(SITE.bookingApi + path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: token })
     }).catch(function () {});
-    return Promise.race([done, new Promise(function (r) { setTimeout(r, 4000); })]);
+    return Promise.race([done, new Promise(function (r) { setTimeout(r, 6000); })]);
   }
   function saveConfirmation(record) {
     try { sessionStorage.setItem(CONFIRM_KEY, JSON.stringify(record)); return true; } catch (e) { return false; }
