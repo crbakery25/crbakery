@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=35">
+  <link rel="stylesheet" href="css/styles.css?v=42">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -49,11 +49,24 @@
       </div>
     </section>
 
+    <div class="wrap notice-wrap" data-show-until="2027-01-01">
+      <aside class="price-notice" role="note" data-show-until="2027-01-01">
+        <span class="price-notice-icon" aria-hidden="true">&#10052;</span>
+        <div>
+          <p class="price-notice-title">A note from CR Bakery</p>
+          <p>Thank you for an amazing year! Every cheesecake is still made completely from scratch, with homemade graham cracker crusts, real fruit, and glazes and sauces made in our kitchen. As the cost of fresh berries and quality ingredients keeps going up, some cheesecake prices <span data-show-until="2026-12-31">will be updated on <strong>January 1, 2027</strong>.</span><span data-show-from="2027-01-01" hidden>have been updated starting <strong>today, January 1, 2027</strong>.</span></p>
+          <p class="price-notice-cta" data-show-until="2026-12-31">Current prices stay the same through December 31, so it's a great time to order for the holidays! <a href="contact.html#order">Order now</a></p>
+          <p class="price-notice-cta" data-show-from="2027-01-01" hidden>New prices start today. Thank you for your understanding, and happy New Year! <a href="menu.html">See the menu</a></p>
+          <p class="price-notice-sign">Thank you for supporting a small, local, from-scratch bakery. &mdash; Cesar</p>
+        </div>
+      </aside>
+    </div>
+
     <section class="section section--seasonal" data-hide-if-empty="seasonal">
       <div class="wrap">
         <div class="section-head">
           <div>
-            <h2>Seasonal Menu</h2>
+            <h2 data-section-title>Seasonal Menu</h2>
             <p data-section-note="seasonal">Here for a limited time only.</p>
           </div>
           <a class="text-link" href="menu.html#seasonal">See the seasonal menu</a>
@@ -75,7 +88,18 @@
       </div>
     </section>
 
-    <section class="section section--tint">
+    <section class="section section--tint" data-hide-if-empty="six-inch">
+      <div class="wrap split">
+        <div>
+          <h2>New: 6-inch cheesecakes <span class="promo-badge promo-badge--head" data-deal-badge="six-inch" hidden></span></h2>
+          <p>All of our signature cheesecakes in a smaller size, perfect for 4 to 6 people. Starting at <span data-min-price="six-inch">$25</span>.</p>
+          <p class="promo-note promo-note--strip" data-deal-note="six-inch" hidden></p>
+        </div>
+        <a class="btn btn-solid" href="menu.html#six-inch">See 6-inch cheesecakes</a>
+      </div>
+    </section>
+
+    <section class="section section--tint" data-hide-if-empty="half-and-half">
       <div class="wrap split">
         <div>
           <h2>Can't decide?</h2>
@@ -157,7 +181,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 63;
+      var v = 88;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });

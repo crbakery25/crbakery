@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Menu | CR Bakery</title>
-  <meta name="description" content="The CR Bakery menu: handcrafted 9-inch cheesecakes and Half & Half rounds, with prices.">
+  <meta name="description" content="The CR Bakery menu: handcrafted 9-inch cheesecakes, cookies, and breads made from scratch, with prices.">
   <meta name="theme-color" content="#141b40">
   <link rel="icon" href="images/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=35">
+  <link rel="stylesheet" href="css/styles.css?v=42">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,6 +33,16 @@
         <h1>Menu</h1>
         <p>Everything on our menu is made from scratch. Please order at least <span data-lead-time>48 hours</span> ahead. Delivery is available: <span data-delivery-text>$7.00 for up to 5 miles, plus $0.75 for each additional mile (within 20 miles)</span>. Select an item to add it to your order.</p>
       </div>
+      <aside class="price-notice" role="note" data-show-until="2027-01-01">
+        <span class="price-notice-icon" aria-hidden="true">&#10052;</span>
+        <div>
+          <p class="price-notice-title">A note from CR Bakery</p>
+          <p>Thank you for an amazing year! Every cheesecake is still made completely from scratch, with homemade graham cracker crusts, real fruit, and glazes and sauces made in our kitchen. As the cost of fresh berries and quality ingredients keeps going up, some cheesecake prices <span data-show-until="2026-12-31">will be updated on <strong>January 1, 2027</strong>.</span><span data-show-from="2027-01-01" hidden>have been updated starting <strong>today, January 1, 2027</strong>.</span></p>
+          <p class="price-notice-cta" data-show-until="2026-12-31">Current prices stay the same through December 31, so it's a great time to order for the holidays! <a href="contact.html#order">Order now</a></p>
+          <p class="price-notice-cta" data-show-from="2027-01-01" hidden>New prices start today. Thank you for your understanding, and happy New Year! <a href="menu.html">See the menu</a></p>
+          <p class="price-notice-sign">Thank you for supporting a small, local, from-scratch bakery. &mdash; Cesar</p>
+        </div>
+      </aside>
       <div id="menu-root" class="menu-root"></div>
     </div>
   </main>
@@ -70,7 +80,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 63;
+      var v = 88;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });
