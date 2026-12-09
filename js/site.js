@@ -683,15 +683,61 @@
         .filter(function (l) { return l.qty > 0; })
         .concat(mixedBoxes.map(function (m) { return { item: m.item, qty: 1 }; }));
     }
-    function total() { return lines().reduce(function (s, l) { return s + l.qty * l.item.price; }, 0); }
+    function subtotal() { return lines().reduce(function (s, l) { return s + l.qty * l.item.price; }, 0); }
+    /* Delivery works like cake delivery: fee from the booking service's distance quote, or the flat fee */
+    var dv = delivery();
+    function fulfillment() { var r = $('input[name="fulfillment"]:checked', form); return r ? r.value : "pickup"; }
+    function deliveryFee() { return fulfillment() === "delivery" && !tooFar && subtotal() > 0 ? (quote ? quote.fee : dv.baseFee) : 0; }
+    function total() { return subtotal() + deliveryFee(); }
+    var addressBox = $("#h-address", form), addressInputs = $all("input", addressBox);
+    var streetInput = $("#h-street", form), cityInput = $("#h-city", form), stateInput = $("#h-state", form), zipInput = $("#h-zip", form);
+    var quote = null, quotePending = false, quoteTimer = null, quoteSeq = 0, tooFar = null;
+    function addressReady() {
+      return streetInput.value.trim().length > 3 && cityInput.value.trim() &&
+        /^[A-Za-z]{2}$/.test(stateInput.value.trim()) && /^\d{5}$/.test(zipInput.value.trim());
+    }
+    function addressText() { return [streetInput.value.trim(), cityInput.value.trim(), stateInput.value.trim().toUpperCase() + " " + zipInput.value.trim()].join(", "); }
+    function requestQuote() {
+      if (!SITE.bookingApi || !addressReady()) { quotePending = false; refresh(); return; }
+      var params = new URLSearchParams({ address: addressText(), baseFee: dv.baseFee, baseMiles: dv.baseMiles, perMile: dv.perMile });
+      var at = ++quoteSeq;
+      fetch(SITE.bookingApi + "/delivery-quote?" + params, { cache: "no-store" })
+        .then(function (res) { return res.json(); })
+        .then(function (d) {
+          if (at !== quoteSeq) return;
+          quotePending = false;
+          if (d && d.ok) { quote = { miles: d.miles, fee: d.fee }; tooFar = null; }
+          else if (d && d.reason === "too_far") { quote = null; tooFar = d.maxMiles || null; }
+          else { quote = null; tooFar = null; }
+          refresh();
+        })
+        .catch(function () { if (at !== quoteSeq) return; quotePending = false; quote = null; tooFar = null; refresh(); });
+    }
+    function scheduleQuote() {
+      quote = null; tooFar = null; clearTimeout(quoteTimer);
+      if (!addressReady()) { quotePending = false; refresh(); return; }
+      quotePending = true; quoteTimer = setTimeout(requestQuote, 700); refresh();
+    }
+    addressInputs.forEach(function (i) { i.addEventListener("input", scheduleQuote); });
     function refresh() {
       $all(".order-row", host).forEach(function (row) { row.classList.toggle("is-selected", qty(row) > 0); });
       var ls = lines();
       breakdownEl.hidden = !ls.length;
+      var fee = deliveryFee();
       breakdownEl.innerHTML = ls.map(function (l) {
         return '<div class="breakdown-row"><span>' + l.qty + "&nbsp;&times;&nbsp;" + esc(l.item.name) + "</span><span>" + money(l.qty * l.item.price) + "</span></div>";
-      }).join("");
-      totalEl.textContent = money(total());
+      }).join("") + (fee ? '<div class="breakdown-row is-delivery"><span>Delivery</span><span>' + moneyFull(fee) + "</span></div>" : "");
+      totalEl.textContent = fee % 1 ? moneyFull(total()) : money(total());
+      var noteEl = $("#hot-total-note", form);
+      if (noteEl) {
+        var isDel = fulfillment() === "delivery" && ls.length;
+        noteEl.hidden = !isDel;
+        noteEl.textContent = !isDel ? "" : tooFar
+          ? "Sorry, that address is outside CR Bakery's " + tooFar + "-mile delivery area. Please choose pickup, or message CR Bakery about other options."
+          : quotePending ? "Calculating your delivery fee..."
+          : quote ? "Includes an estimated delivery fee of " + moneyFull(quote.fee) + " (about " + quote.miles + " miles). CR Bakery will confirm your total."
+          : "Includes a " + moneyFull(dv.baseFee) + " delivery fee. If your address needs a higher fee, CR Bakery will let you know before confirming your total.";
+      }
       var boxEl = $("#hot-boxes", form);
       if (boxEl) {
         var n = boxCount(), l = left[dateSel.value];
@@ -738,10 +784,28 @@
     drawDates();
     loadLeft();
     var dateHint = $("#h-date-hint", form);
+    function applyFulfillment() {
+      var mode = fulfillment(), cap = mode === "delivery" ? "Delivery" : "Pickup";
+      $all('input[name="fulfillment"]', form).forEach(function (r) { r.closest(".choice").classList.toggle("is-selected", r.checked); });
+      $("#h-date-label", form).textContent = cap + " date";
+      $("#h-time-label", form).textContent = cap + " time";
+      addressBox.hidden = mode !== "delivery";
+      addressInputs.forEach(function (i) { i.required = mode === "delivery"; });
+      var fh = $("#h-fulfillment-hint", form);
+      if (fh) fh.textContent = mode === "delivery"
+        ? "Delivery adds " + moneyFull(dv.baseFee) + " to your total. If your address needs a higher fee, CR Bakery will let you know."
+        : "Delivery is also available: " + deliveryText() + ".";
+      if (mode === "delivery") scheduleQuote(); else { quote = null; quotePending = false; tooFar = null; clearTimeout(quoteTimer); }
+      refresh();
+    }
+    $all('input[name="fulfillment"]', form).forEach(function (r) { r.addEventListener("change", applyFulfillment); });
+    $all('input[name="payment"]', form).forEach(function (r) { r.addEventListener("change", function () {
+      $all('input[name="payment"]', form).forEach(function (x) { x.closest(".choice").classList.toggle("is-selected", x.checked); });
+    }); });
     if (dateHint) {
       dateHint.textContent = dates.length
-        ? "Order at least one day ahead (no same-day orders). Earliest pickup: " + shortDate(fromISO(dates[0].iso), true) + "." +
-          " Up to " + (HF.boxLimit || 30) + " boxes per pickup day."
+        ? "Order at least one day ahead (no same-day orders). Earliest date: " + shortDate(fromISO(dates[0].iso), true) + "." +
+          " Up to " + (HF.boxLimit || 30) + " boxes per day."
         : "Preorders aren't open right now. Please check back soon.";
     }
     /* Pickup times follow the chosen date (holidays can have their own hours) */
@@ -791,6 +855,9 @@
       if (!still) { say("Orders for that date are closed (no same-day orders). Please choose another date.", "error"); return; }
       var pay = form.querySelector('input[name="payment"]:checked');
       if (!pay) { say("Please choose Venmo or cash.", "error"); return; }
+      var isDelivery = fulfillment() === "delivery";
+      if (isDelivery && tooFar) { say("Sorry, that address is outside CR Bakery's " + tooFar + "-mile delivery area. Please choose pickup, or message CR Bakery about other options.", "error"); return; }
+      var word = isDelivery ? "Delivery" : "Pickup", fee = deliveryFee();
       var boxes = boxCount(), have = left[dateSel.value];
       if (typeof have === "number" && boxes > have) {
         say(have ? "Only " + have + " box" + (have === 1 ? "" : "es") + " left for that day. Please remove some or choose another date." : "That day is sold out. Please choose another date.", "error");
@@ -800,19 +867,25 @@
       var fd = new FormData(form);
       var name = (fd.get("first_name") + " " + fd.get("last_name")).trim();
       var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")"; }).join("\n");
+      if (isDelivery) text += quote
+        ? "\nDelivery: " + moneyFull(fee) + " (about " + quote.miles + " miles; final fee to be confirmed)"
+        : "\nDelivery: " + moneyFull(fee) + " (final fee to be confirmed if the address is farther)";
+      var address = isDelivery ? addressText() : "";
+      var totalText = fee % 1 ? moneyFull(total()) : money(total());
       var record = {
-        name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: "Pickup",
+        name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: word, address: address,
         date: fd.get("date"), time: fd.get("time"), payment: pay.value, notes: fd.get("notes") || "",
         items: ls.map(function (l) { return { name: l.item.name, qty: l.qty, price: l.item.price }; }),
-        fee: 0, total: money(total()), sentAt: Date.now(), pickupSpot: HF.pickupLocation || ""
+        fee: fee, miles: isDelivery && quote ? quote.miles : null, total: totalText, sentAt: Date.now(), pickupSpot: isDelivery ? "" : (HF.pickupLocation || "")
       };
       var payload = {
         _subject: "New CR Bakery hot food preorder from " + name,
-        order_type: "Hot food preorder - pickup only, pay by " + pay.value,
-        name: name, email: record.email, phone: record.phone, pickup_date: record.date, pickup_time: record.time,
-        pickup_location: HF.pickupLocation ? "Hot food pickup " + HF.pickupLocation : (SITE.pickupArea || ""),
+        order_type: "Hot food preorder - " + word.toLowerCase() + ", pay by " + pay.value,
+        name: name, email: record.email, phone: record.phone, fulfillment: word, date: record.date, time: record.time,
         order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes
       };
+      if (isDelivery) payload.address = address;
+      else payload.pickup_location = HF.pickupLocation ? "Hot food pickup " + HF.pickupLocation : (SITE.pickupArea || "");
       if (chosenDay.holiday) payload.holiday = chosenDay.holiday;
       if (TEST_MODE || !SITE.formEndpoint) {
         if (TEST_MODE && saveConfirmation(record)) { window.location.href = "order-confirmed.html?sent=" + record.sentAt; return; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Hot Food | CR Bakery</title>
-  <meta name="description" content="Preorder CR Bakery hot food: homemade tamales for pickup any day, ordered at least a day ahead.">
+  <meta name="description" content="Preorder CR Bakery hot food: homemade tamales for pickup or delivery any day, ordered at least a day ahead.">
   <meta name="theme-color" content="#141b40">
   <link rel="icon" href="images/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +31,7 @@
     <div class="wrap">
       <div class="page-head">
         <h1>Hot Food</h1>
-        <p>Order at least <strong>one day ahead</strong> for pickup any day: <span data-hot-pickup>Monday to Friday 12:00 PM to 7:00 PM, Saturday and Sunday 10:00 AM to 5:00 PM</span>. No same-day orders. Pickup only. Pay with Venmo or cash.</p>
+        <p>Order at least <strong>one day ahead</strong> for pickup or delivery any day: <span data-hot-pickup>Monday to Friday 12:00 PM to 7:00 PM, Saturday and Sunday 10:00 AM to 5:00 PM</span>. No same-day orders. Pay with Venmo or cash.</p>
       </div>
 
       <div class="holiday-note" data-hot-holidays hidden></div>
@@ -46,21 +46,46 @@
           </fieldset>
 
           <fieldset>
-            <legend>Pickup</legend>
+            <legend>Pickup or delivery</legend>
+            <div class="choices">
+              <label class="choice is-selected"><input type="radio" name="fulfillment" value="pickup" checked><span>Pickup</span></label>
+              <label class="choice"><input type="radio" name="fulfillment" value="delivery"><span>Delivery</span></label>
+            </div>
+            <p class="field-hint" id="h-fulfillment-hint" style="margin-bottom:1rem">Delivery is also available: <span data-delivery-text>$7.00 added to your order</span>.</p>
             <div class="field-row">
               <div class="field">
-                <label for="h-date">Pickup date</label>
+                <label for="h-date" id="h-date-label">Pickup date</label>
                 <select id="h-date" name="date" required aria-describedby="h-date-hint">
                   <option value="">Choose a date</option>
                 </select>
                 <p class="field-hint" id="h-date-hint"></p>
               </div>
               <div class="field">
-                <label for="h-time">Pickup time</label>
+                <label for="h-time" id="h-time-label">Pickup time</label>
                 <select id="h-time" name="time" required>
                   <option value="">Choose a time</option>
                 </select>
-                <p class="field-hint">Between <span data-hot-pickup-hours>10:00 AM and 5:00 PM</span>. Pickup only, no delivery.</p>
+                <p class="field-hint">Between <span data-hot-pickup-hours>10:00 AM and 5:00 PM</span>.</p>
+              </div>
+            </div>
+            <div id="h-address" hidden>
+              <div class="field">
+                <label for="h-street">Street address</label>
+                <input id="h-street" name="street" type="text" autocomplete="address-line1" placeholder="123 Main St" pattern=".*[A-Za-z].*" title="Enter the house number and street name, like 123 Main St">
+              </div>
+              <div class="field">
+                <label for="h-city">City</label>
+                <input id="h-city" name="city" type="text" autocomplete="address-level2">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="h-state">State</label>
+                  <input id="h-state" name="state" type="text" autocomplete="address-level1" maxlength="2" pattern="[A-Za-z]{2}" title="Two-letter state, like CA" placeholder="CA">
+                </div>
+                <div class="field">
+                  <label for="h-zip">ZIP code</label>
+                  <input id="h-zip" name="zip" type="text" autocomplete="postal-code" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" title="Five-digit ZIP code">
+                </div>
               </div>
             </div>
           </fieldset>
@@ -99,12 +124,13 @@
               <label class="choice"><input type="radio" name="payment" value="Venmo" required><span>Venmo</span></label>
               <label class="choice"><input type="radio" name="payment" value="Cash"><span>Cash</span></label>
             </div>
-            <p class="field-hint">Choose one. Cash is paid at pickup.</p>
+            <p class="field-hint">Choose one. Cash is paid at pickup or delivery.</p>
           </fieldset>
 
           <h2 class="breakdown-head">Preorder details</h2>
           <div class="order-breakdown" id="hot-breakdown" hidden></div>
           <div class="order-total"><span>Total</span><span id="hot-total">$0</span></div>
+          <p class="field-hint" id="hot-total-note" hidden></p>
           <p class="box-count" id="hot-boxes" hidden></p>
 
           <button class="btn btn-solid" type="submit">Send preorder</button>
@@ -114,10 +140,10 @@
         <aside class="pay" aria-labelledby="pay-title">
           <h2 id="pay-title">How it works</h2>
           <ol class="hot-steps">
-            <li>Choose your tamales and a pickup day and time.</li>
+            <li>Choose your tamales, pickup or delivery, and a day and time.</li>
             <li>Send your preorder at least one day ahead. No same-day orders.</li>
-            <li>Pay with Venmo (add your name and pickup date to the payment note) or with cash at pickup.</li>
-            <li>Pick up your order. No delivery for hot food.</li>
+            <li>Pay with Venmo (add your name and date to the payment note) or with cash at pickup or delivery.</li>
+            <li>Pick up your order, or we bring it to you.</li>
           </ol>
           <a class="btn btn-line" data-venmo-link href="#" target="_blank" rel="noopener">Open Venmo</a>
           <hr>
@@ -162,7 +188,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 91;
+      var v = 92;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });
