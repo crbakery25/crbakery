@@ -111,8 +111,8 @@ async function finalize(request, env, cors) {
   if (!token) return json({ error: "Bad request" }, 400, cors);
   if (!validToken(token)) return json({ error: "Bad request" }, 400, cors);
   const result = await env.DB.prepare(
-    "UPDATE bookings SET status = 'booked', expires_at = NULL WHERE (token = ? OR token LIKE ?) AND (status = 'booked' OR expires_at >= ?)"
-  ).bind(token, token + "-%", Date.now()).run();
+    "UPDATE bookings SET status = 'booked', expires_at = NULL WHERE (token = ? OR substr(token, 1, ?) = ?) AND (status = 'booked' OR expires_at >= ?)"
+  ).bind(token, token.length + 1, token + "-", Date.now()).run();
   return json({ ok: result.meta.changes > 0 }, 200, cors);
 }
 
@@ -252,7 +252,7 @@ async function release(request, env, url) {
   if (!validToken(token)) return page("Already released", "<p>That time is already open, or the link is not valid.</p>");
   const row = await env.DB.prepare("SELECT date, time, name FROM bookings WHERE token = ?").bind(token).first();
   if (!row) return page("Already released", "<p>That time is already open, or the link is not valid.</p>");
-  const blocks = await env.DB.prepare("SELECT time FROM bookings WHERE token LIKE ? ORDER BY time").bind(token + "-%").all();
+  const blocks = await env.DB.prepare("SELECT time FROM bookings WHERE substr(token, 1, ?) = ? ORDER BY time").bind(token.length + 1, token + "-").all();
   return page("Release this time?",
     "<p><strong>" + esc(row.name) + "</strong><br>" + esc(row.date) + " at " + esc(prettyTime(row.time)) +
     esc(windowNote(row.time, blocks.results.map((b) => b.time))) + "</p>" +
@@ -339,9 +339,11 @@ function windowNote(time, blockTimes) {
   return " (delivery, holds " + prettyTime(fromMin(all[0])) + " - " + prettyTime(fromMin(all[all.length - 1] + SLOT_MIN)) + ")";
 }
 
-/* Frees an order's time, plus the rest of the window if it was a delivery */
+/* Frees an order's time, plus the rest of the window if it was a delivery.
+   (Matches the delivery rows with substr, not LIKE: Cloudflare's database refuses LIKE patterns over
+   50 characters, and tokens are 64.) */
 async function deleteOrder(env, token) {
-  return env.DB.prepare("DELETE FROM bookings WHERE token = ? OR token LIKE ?").bind(token, token + "-%").run();
+  return env.DB.prepare("DELETE FROM bookings WHERE token = ? OR substr(token, 1, ?) = ?").bind(token, token.length + 1, token + "-").run();
 }
 
 function validToken(s) {
