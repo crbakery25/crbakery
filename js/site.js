@@ -404,7 +404,10 @@
     }).join("");
 
     var sent = new Date(o.sentAt || Date.now());
-    root.innerHTML =
+    var spamTip = '<aside class="spam-tip no-print" role="note"><span class="spam-tip-icon" aria-hidden="true">\u2709\uFE0E</span>' +
+      "<p><strong>Watch for our confirmation email.</strong> CR Bakery will email " + (o.email ? "<strong>" + esc(o.email) + "</strong>" : "you") +
+      " to confirm your order. If you don't see it soon, please check your <strong>spam or junk folder</strong> and mark it as \u201cNot spam\u201d so you don't miss future updates.</p></aside>";
+    root.innerHTML = spamTip +
       '<div class="print-only print-title"><p class="print-brand">CR Bakery</p>' +
         "<p>Order sent " + esc(sent.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })) + "</p></div>" +
       '<div class="confirm-grid">' +
