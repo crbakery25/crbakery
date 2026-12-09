@@ -496,7 +496,7 @@
     if (printBtn) printBtn.addEventListener("click", function () { window.print(); });
   }
 
-  /* ---------- Weekend hot food: preorder page, pickup only, prepay with Venmo ---------- */
+  /* ---------- Hot food: preorder page, pickup only, Venmo or cash ---------- */
   var DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
   /* Today's date and time in the bakery's time zone, whatever the visitor's own clock is set to */
@@ -512,30 +512,25 @@
     var h = Number(hhmm.slice(0, 2)), m = hhmm.slice(3, 5);
     return ((h + 11) % 12 + 1) + ":" + m + (h < 12 ? " AM" : " PM");
   }
-  function hotCutoffText(HF) { return HF.orderByDay + " " + clockLabel(HF.orderByTime); }
-
-  /* Pickup dates still open for preorders: every pickup day in the next daysAhead days whose
-     order-by cutoff (the order-by day and time before that weekend) hasn't passed yet */
+  /* Pickup dates open for orders: every pickup day from leadDays after today (no same-day
+     orders with leadDays 1) through daysAhead, skipping closed dates */
   function hotPickupDates(HF) {
     var now = bakeryNow(), nowKey = now.date + " " + now.time;
     var days = HF.pickupDays.map(function (d) { return DAY_NAMES.indexOf(d); });
-    var orderDay = DAY_NAMES.indexOf(HF.orderByDay);
+    var lead = HF.leadDays == null ? 1 : HF.leadDays;
     var ahead = HF.daysAhead || 31, out = [];
-    for (var i = 0; i <= ahead; i++) {
+    for (var i = lead; i <= ahead; i++) {
       var iso = addDaysISO(now.date, i), dow = weekdayOf(iso);
-      if (days.indexOf(dow) === -1) continue;
-      var back = (dow - orderDay + 7) % 7 || 7;
-      var cutoff = addDaysISO(iso, -back);
-      if (nowKey >= cutoff + " " + HF.orderByTime || closedRangeFor(iso)) continue;
-      out.push({ iso: iso, cutoff: cutoff, cutoffTime: HF.orderByTime, start: HF.pickupStart, end: HF.pickupEnd });
+      if (days.indexOf(dow) === -1 || closedRangeFor(iso)) continue;
+      var dh = (HF.dayHours || {})[DAY_NAMES[dow]] || {};
+      out.push({ iso: iso, start: dh.start || HF.pickupStart, end: dh.end || HF.pickupEnd });
     }
-    /* Holidays: their own pickup hours and order deadline */
+    /* Holidays: their own pickup hours, and their own order deadline if one is set */
     (HF.holidays || []).forEach(function (h) {
-      var by = h.orderBy || (addDaysISO(h.date, -1) + " " + HF.orderByTime);
+      var by = h.orderBy || (addDaysISO(h.date, -lead) + " 23:59");
       if (h.date < now.date || h.date > addDaysISO(now.date, ahead) || nowKey >= by || closedRangeFor(h.date)) return;
       out = out.filter(function (d) { return d.iso !== h.date; });
-      out.push({ iso: h.date, cutoff: by.slice(0, 10), cutoffTime: by.slice(11, 16), start: h.pickupStart || HF.pickupStart,
-        end: h.pickupEnd || HF.pickupEnd, holiday: h.name });
+      out.push({ iso: h.date, start: h.pickupStart || HF.pickupStart, end: h.pickupEnd || HF.pickupEnd, holiday: h.name });
     });
     return out.sort(function (a, b) { return a.iso < b.iso ? -1 : 1; });
   }
@@ -543,11 +538,12 @@
   /* Upcoming holiday notes, e.g. "Thanksgiving: pickup Thu, Nov 26, 9:00 AM to 4:00 PM. Order by Wed, Nov 25, 5:00 PM." */
   function hotHolidayNotes(HF) {
     var now = bakeryNow(), nowKey = now.date + " " + now.time;
+    var lead = HF.leadDays == null ? 1 : HF.leadDays;
     return (HF.holidays || []).filter(function (h) {
-      var by = h.orderBy || (addDaysISO(h.date, -1) + " " + HF.orderByTime);
+      var by = h.orderBy || (addDaysISO(h.date, -lead) + " 23:59");
       return nowKey < by;
     }).map(function (h) {
-      var by = h.orderBy || (addDaysISO(h.date, -1) + " " + HF.orderByTime);
+      var by = h.orderBy || (addDaysISO(h.date, -lead) + " 23:59");
       return h.name + ": pickup " + shortDate(fromISO(h.date), true) + ", " + clockLabel(h.pickupStart || HF.pickupStart) + " to " +
         clockLabel(h.pickupEnd || HF.pickupEnd) + ". Order by " + shortDate(fromISO(by.slice(0, 10)), true) + ", " + clockLabel(by.slice(11, 16)) + ".";
     });
@@ -556,11 +552,10 @@
   function initHotFood() {
     var HF = window.HOT_FOOD;
     if (!HF) return;
-    $all("[data-hot-cutoff]").forEach(function (el) { el.textContent = hotCutoffText(HF); });
     if (HF.pickupLocation) $all("[data-hot-location]").forEach(function (el) { el.textContent = HF.pickupLocation; });
     if (SITE.pickupArea) $all("[data-pickup-area]").forEach(function (el) { el.textContent = SITE.pickupArea; });
     $all("[data-hot-pickup]").forEach(function (el) {
-      el.textContent = HF.pickupDays.join(" or ") + ", " + clockLabel(HF.pickupStart) + " to " + clockLabel(HF.pickupEnd);
+      el.textContent = HF.hoursText || ((HF.pickupDays.length === 7 ? "any day" : HF.pickupDays.join(" or ")) + ", " + clockLabel(HF.pickupStart) + " to " + clockLabel(HF.pickupEnd));
     });
     $all("[data-hot-pickup-hours]").forEach(function (el) { el.textContent = clockLabel(HF.pickupStart) + " and " + clockLabel(HF.pickupEnd); });
     $all("[data-hot-cards]").forEach(function (el) { el.innerHTML = HF.items.map(cardHTML).join(""); });
@@ -745,9 +740,7 @@
     var dateHint = $("#h-date-hint", form);
     if (dateHint) {
       dateHint.textContent = dates.length
-        ? "Order by " + hotCutoffText(HF) + " for that weekend. Next pickups: " + shortDate(fromISO(dates[0].iso), true) +
-          (dates[1] && dates[1].cutoff === dates[0].cutoff ? " and " + shortDate(fromISO(dates[1].iso), true) : "") +
-          " (order by " + shortDate(fromISO(dates[0].cutoff), true) + ", " + clockLabel(dates[0].cutoffTime || HF.orderByTime) + ")." +
+        ? "Order at least one day ahead (no same-day orders). Earliest pickup: " + shortDate(fromISO(dates[0].iso), true) + "." +
           " Up to " + (HF.boxLimit || 30) + " boxes per pickup day."
         : "Preorders aren't open right now. Please check back soon.";
     }
@@ -757,13 +750,16 @@
     function drawTimes() {
       var d = dates.filter(function (x) { return x.iso === dateSel.value; })[0];
       var start = d ? d.start : HF.pickupStart, end = d ? d.end : HF.pickupEnd, keep = timeSel.value;
-      var opts = '<option value="">Choose a time</option>';
+      var opts = '<option value="">' + (d ? "Choose a time" : "Choose a date first") + '</option>';
       for (var m = toMin(start); m <= toMin(end); m += 30) {
         var key = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+        if (!d) break;
         opts += '<option value="' + clockLabel(key) + '"' + (clockLabel(key) === keep ? " selected" : "") + ">" + clockLabel(key) + "</option>";
       }
       timeSel.innerHTML = opts;
-      if (hoursHint) hoursHint.textContent = clockLabel(start) + " and " + clockLabel(end);
+      if (hoursHint) hoursHint.textContent = d ? clockLabel(start) + " and " + clockLabel(end) : "";
+      if (hoursHint && hoursHint.parentNode) hoursHint.parentNode.firstChild.textContent = d ? "Between " : "";
+      if (hoursHint && !d) hoursHint.textContent = HF.hoursText || "";
       refresh();
     }
     dateSel.addEventListener("change", drawTimes);
@@ -790,9 +786,11 @@
       e.preventDefault();
       var ls = lines();
       if (!ls.length) { say("Add at least one item to send your preorder.", "error"); host.scrollIntoView({ block: "center" }); return; }
-      /* The weekend may have closed while the page was open */
+      /* The date may have closed (e.g. midnight passed) while the page was open */
       var still = hotPickupDates(HF).some(function (d) { return d.iso === dateSel.value; });
-      if (!still) { say("Orders for that date just closed. Please choose another date.", "error"); return; }
+      if (!still) { say("Orders for that date are closed (no same-day orders). Please choose another date.", "error"); return; }
+      var pay = form.querySelector('input[name="payment"]:checked');
+      if (!pay) { say("Please choose Venmo or cash.", "error"); return; }
       var boxes = boxCount(), have = left[dateSel.value];
       if (typeof have === "number" && boxes > have) {
         say(have ? "Only " + have + " box" + (have === 1 ? "" : "es") + " left for that day. Please remove some or choose another date." : "That day is sold out. Please choose another date.", "error");
@@ -803,14 +801,14 @@
       var name = (fd.get("first_name") + " " + fd.get("last_name")).trim();
       var text = ls.map(function (l) { return l.qty + " x " + l.item.name + " (" + money(l.item.price) + " each" + (l.item.regularPrice ? ", sale price, regular " + money(l.item.regularPrice) : "") + ")"; }).join("\n");
       var record = {
-        name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: "Pickup", prepay: true,
-        date: fd.get("date"), time: fd.get("time"), payment: "Venmo (prepayment required)", notes: fd.get("notes") || "",
+        name: name, phone: fd.get("phone"), email: fd.get("email") || "", fulfillment: "Pickup",
+        date: fd.get("date"), time: fd.get("time"), payment: pay.value, notes: fd.get("notes") || "",
         items: ls.map(function (l) { return { name: l.item.name, qty: l.qty, price: l.item.price }; }),
         fee: 0, total: money(total()), sentAt: Date.now(), pickupSpot: HF.pickupLocation || ""
       };
       var payload = {
-        _subject: "New CR Bakery weekend hot food preorder from " + name,
-        order_type: "Weekend hot food preorder - pickup only, confirm once Venmo payment is received",
+        _subject: "New CR Bakery hot food preorder from " + name,
+        order_type: "Hot food preorder - pickup only, pay by " + pay.value,
         name: name, email: record.email, phone: record.phone, pickup_date: record.date, pickup_time: record.time,
         pickup_location: HF.pickupLocation ? "Hot food pickup " + HF.pickupLocation : (SITE.pickupArea || ""),
         order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes
@@ -834,7 +832,7 @@
           if (!res.ok) throw new Error("bad response");
           finishBoxes(hold);
           if (saveConfirmation(record)) { window.location.href = "order-confirmed.html?sent=" + record.sentAt; return; }
-          say("Thanks, " + name + ". Your preorder was sent. Pay with Venmo to confirm it.", "ok");
+          say("Thanks, " + name + ". Your preorder was sent.", "ok");
         }).catch(function () { finishBoxes(hold); postPlain(SITE.formEndpoint, payload); });
       }
       if (!SITE.bookingApi) { send(null); return; }
