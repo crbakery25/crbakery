@@ -984,7 +984,7 @@
         _subject: "New CR Bakery hot food preorder from " + name,
         order_type: "Hot food preorder - " + word.toLowerCase() + ", pay by " + pay.value,
         name: name, email: record.email, phone: record.phone, fulfillment: word, date: record.date, time: record.time,
-        order: text + "\n\nSEND CONFIRMATION (click, check, then send): " + confirmLink(record), boxes: boxes, total: record.total, payment: record.payment, notes: record.notes,
+        order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes,
         send_confirmation: confirmLink(record)
       };
       if (isDelivery) payload.address = address;
@@ -1437,8 +1437,7 @@
           _subject: "New CR Bakery " + word.toLowerCase() + " order from " + data.name,
           name: data.name, email: data.email, phone: data.phone,
           fulfillment: word, address: data.address, payment: data.payment,
-          order: s.text + "\n\nSEND CONFIRMATION (click, check, then send): " + confirmLink(record),
-          estimated_total: s.total, notes: data.notes,
+          order: s.text, estimated_total: s.total, notes: data.notes,
           send_confirmation: confirmLink(record)
         };
         payload[word.toLowerCase() + "_date"] = data.date;
