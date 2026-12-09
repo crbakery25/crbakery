@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Weekend Hot Food | CR Bakery</title>
-  <meta name="description" content="Preorder CR Bakery weekend hot food: tamales for Saturday or Sunday pickup.">
+  <title>Hot Food | CR Bakery</title>
+  <meta name="description" content="Preorder CR Bakery hot food: homemade tamales for pickup any day, ordered at least a day ahead.">
   <meta name="theme-color" content="#141b40">
   <link rel="icon" href="images/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -30,8 +30,8 @@
   <main id="main">
     <div class="wrap">
       <div class="page-head">
-        <h1>Weekend Hot Food</h1>
-        <p>Preorder by <strong data-hot-cutoff>Thursday 5:00 PM</strong> for pickup on <span data-hot-pickup>Saturday or Sunday, 10:00 AM to 5:00 PM</span>. Pickup only. Prepayment with Venmo is required to confirm your order.</p>
+        <h1>Hot Food</h1>
+        <p>Order at least <strong>one day ahead</strong> for pickup <span data-hot-pickup>any day, 10:00 AM to 5:00 PM</span>. No same-day orders. Pickup only. Pay with Venmo or cash.</p>
       </div>
 
       <div class="holiday-note" data-hot-holidays hidden></div>
@@ -95,12 +95,16 @@
 
           <fieldset>
             <legend>Payment</legend>
-            <p class="prepay-note"><strong>Prepayment with Venmo is required.</strong> After you send your preorder, pay the total with Venmo. Your order is confirmed once your payment is received.</p>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="payment" value="Venmo" required><span>Venmo</span></label>
+              <label class="choice"><input type="radio" name="payment" value="Cash"><span>Cash</span></label>
+            </div>
+            <p class="field-hint">Choose one. Cash is paid at pickup.</p>
           </fieldset>
 
           <h2 class="breakdown-head">Preorder details</h2>
           <div class="order-breakdown" id="hot-breakdown" hidden></div>
-          <div class="order-total"><span>Total to prepay</span><span id="hot-total">$0</span></div>
+          <div class="order-total"><span>Total</span><span id="hot-total">$0</span></div>
           <p class="box-count" id="hot-boxes" hidden></p>
 
           <button class="btn btn-solid" type="submit">Send preorder</button>
@@ -110,9 +114,9 @@
         <aside class="pay" aria-labelledby="pay-title">
           <h2 id="pay-title">How it works</h2>
           <ol class="hot-steps">
-            <li>Choose your tamales and a weekend pickup time.</li>
-            <li>Send your preorder by <span data-hot-cutoff>Thursday 5:00 PM</span> (holidays have their own deadline).</li>
-            <li>Pay with Venmo. Add your name and pickup date to the payment note.</li>
+            <li>Choose your tamales and a pickup day and time.</li>
+            <li>Send your preorder at least one day ahead. No same-day orders.</li>
+            <li>Pay with Venmo (add your name and pickup date to the payment note) or with cash at pickup.</li>
             <li>Pick up your order. No delivery for hot food.</li>
           </ol>
           <a class="btn btn-line" data-venmo-link href="#" target="_blank" rel="noopener">Open Venmo</a>
@@ -137,7 +141,7 @@
           <ul class="footer-links">
             <li><a href="menu.html">Menu</a></li>
             <li><a href="about.html">About</a></li>
-            <li><a href="hot-food.html">Weekend Hot Food</a></li>
+            <li><a href="hot-food.html">Hot Food</a></li>
             <li><a href="contact.html">Order</a></li>
           </ul>
         </div>
@@ -158,7 +162,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 89;
+      var v = 90;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });
