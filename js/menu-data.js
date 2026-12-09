@@ -29,9 +29,9 @@ window.MENU = {
     {
       id: "seasonal",
       title: "Christmas Menu",
-      description: "Holiday treats, here for December only.",
-      availableUntil: "2026-12-31",
-      note: "Available through December 31.",
+      description: "Holiday treats, here through Christmas.",
+      availableUntil: "2026-12-25",
+      note: "Available through December 25.",
       layout: "cards",
       items: [
         { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 50, regularPrice: 65,
@@ -73,7 +73,9 @@ window.MENU = {
       description: "Handcrafted 9-inch artisanal rounds, sold as whole cakes.",
       layout: "cards",
       items: [
-        { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 65, availableFrom: "2027-01-01",
+        { id: "pomegranate-cheesecake", name: "Pomegranate Cheesecake", price: 50, regularPrice: 65, saleUntil: "2026-12-31",
+          promoShort: "$15 off launch", promo: "Launch special: $15 off through December 31. Regularly $65.",
+          priceFrom: { date: "2027-01-01", price: 65 }, availableFrom: "2026-12-26",
           description: "Here for a limited time only.",
           image: "images/pomegranate-cheesecake.jpg", alt: "Cheesecake topped with pomegranate pur\u00e9e and pomegranate seeds, next to an opened pomegranate", paymentLink: "" },
         { id: "blueberry-crumble", name: "Blueberry Crumble", price: 55, regularPrice: 60, saleUntil: "2026-12-31", promoShort: "$5 off", promo: "Holiday special: $5 off through December 31.", priceFrom: { date: "2027-01-01", price: 60 }, description: "A creamy cheesecake with real blueberries throughout, baked in a homemade buttery graham cracker crust. Topped with homemade blueberry glaze, fresh fruit, and a homemade crumble, then finished with a drizzle of lemon white chocolate ganache. Bright, rich, and bursting with blueberry flavor.", image: "images/blueberry-crumble.jpg", alt: "Blueberry cheesecake with crumb topping and a white drizzle", paymentLink: "" },
@@ -92,15 +94,15 @@ window.MENU = {
       id: "six-inch",
       title: "6-Inch Rounds",
       description: "All of our signature cheesecakes in a smaller size, perfect for 4 to 6 people.",
-      availableFrom: "2027-01-01",
+      availableFrom: "2026-12-26",
       layout: "rows",
       noThumbs: true,              // a simple price list; the pop-up still shows the cake's photo
       smallerOf: "signature",      // same cakes and descriptions as the signature rounds
       sizeLabel: "6-inch",
       bundleDeal: {                // "Sweet Start Special": $10 off when the order has two 6-inch cakes (once per order)
-        from: "2027-01-01", until: "2027-01-15", count: 2, off: 10, maxPerOrder: 1,
+        from: "2026-12-26", until: "2027-01-15", count: 2, off: 10, maxPerOrder: 1,
         short: "Sweet Start Special",
-        text: "Sweet Start Special: Welcome the new year with a sweet delight! Get $10 off any two 6-inch cheesecakes. That's two flavors for about the price of one 9-inch. January 1\u201315, once per order.",
+        text: "Sweet Start Special: Welcome the new year with a sweet delight! Get $10 off any two 6-inch cheesecakes. That's two flavors for about the price of one 9-inch. December 26 \u2013 January 15, once per order.",
         label: "Sweet Start Special: $10 off two 6-inch cheesecakes"
       },
       prices: {
