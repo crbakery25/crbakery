@@ -481,9 +481,18 @@
     [to, subj, body].forEach(function (el) { el.addEventListener("input", links); });
     links();
     $("#sc-copy").addEventListener("click", function () {
-      var text = "Subject: " + subj.value + "\n\n" + body.value, st = $("#sc-status");
-      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
-        st.textContent = "Copied. Paste it into a new email to " + to.value + "."; st.className = "form-status is-ok";
+      var text = body.value, st = $("#sc-status");
+      /* Copies as formatted text too, so web addresses (like the Venmo link) paste as clickable links */
+      var html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">' +
+        esc(text).replace(/(https?:\/\/[^\s<]+)/g, function (u) {
+          var label = /venmo\.com/.test(u) ? "Pay with Venmo" : u;
+          return '<a href="' + u + '">' + label + "</a>";
+        }).replace(/\n/g, "<br>") + "</div>";
+      var copy = window.ClipboardItem && navigator.clipboard && navigator.clipboard.write
+        ? navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })])
+        : navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject();
+      copy.then(function () {
+        st.textContent = "Message copied. Start a new email to " + to.value + ", paste it in, and add the subject."; st.className = "form-status is-ok";
       }).catch(function () { body.select(); st.textContent = "Select all the message text and copy it."; st.className = "form-status"; });
     });
   }
