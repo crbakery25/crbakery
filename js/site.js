@@ -522,7 +522,8 @@
     for (var i = lead; i <= ahead; i++) {
       var iso = addDaysISO(now.date, i), dow = weekdayOf(iso);
       if (days.indexOf(dow) === -1 || closedRangeFor(iso)) continue;
-      out.push({ iso: iso, start: HF.pickupStart, end: HF.pickupEnd });
+      var dh = (HF.dayHours || {})[DAY_NAMES[dow]] || {};
+      out.push({ iso: iso, start: dh.start || HF.pickupStart, end: dh.end || HF.pickupEnd });
     }
     /* Holidays: their own pickup hours, and their own order deadline if one is set */
     (HF.holidays || []).forEach(function (h) {
@@ -554,7 +555,7 @@
     if (HF.pickupLocation) $all("[data-hot-location]").forEach(function (el) { el.textContent = HF.pickupLocation; });
     if (SITE.pickupArea) $all("[data-pickup-area]").forEach(function (el) { el.textContent = SITE.pickupArea; });
     $all("[data-hot-pickup]").forEach(function (el) {
-      el.textContent = (HF.pickupDays.length === 7 ? "any day" : HF.pickupDays.join(" or ")) + ", " + clockLabel(HF.pickupStart) + " to " + clockLabel(HF.pickupEnd);
+      el.textContent = HF.hoursText || ((HF.pickupDays.length === 7 ? "any day" : HF.pickupDays.join(" or ")) + ", " + clockLabel(HF.pickupStart) + " to " + clockLabel(HF.pickupEnd));
     });
     $all("[data-hot-pickup-hours]").forEach(function (el) { el.textContent = clockLabel(HF.pickupStart) + " and " + clockLabel(HF.pickupEnd); });
     $all("[data-hot-cards]").forEach(function (el) { el.innerHTML = HF.items.map(cardHTML).join(""); });
@@ -749,13 +750,16 @@
     function drawTimes() {
       var d = dates.filter(function (x) { return x.iso === dateSel.value; })[0];
       var start = d ? d.start : HF.pickupStart, end = d ? d.end : HF.pickupEnd, keep = timeSel.value;
-      var opts = '<option value="">Choose a time</option>';
+      var opts = '<option value="">' + (d ? "Choose a time" : "Choose a date first") + '</option>';
       for (var m = toMin(start); m <= toMin(end); m += 30) {
         var key = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+        if (!d) break;
         opts += '<option value="' + clockLabel(key) + '"' + (clockLabel(key) === keep ? " selected" : "") + ">" + clockLabel(key) + "</option>";
       }
       timeSel.innerHTML = opts;
-      if (hoursHint) hoursHint.textContent = clockLabel(start) + " and " + clockLabel(end);
+      if (hoursHint) hoursHint.textContent = d ? clockLabel(start) + " and " + clockLabel(end) : "";
+      if (hoursHint && hoursHint.parentNode) hoursHint.parentNode.firstChild.textContent = d ? "Between " : "";
+      if (hoursHint && !d) hoursHint.textContent = HF.hoursText || "";
       refresh();
     }
     dateSel.addEventListener("change", drawTimes);

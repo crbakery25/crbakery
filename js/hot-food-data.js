@@ -3,6 +3,8 @@
      the day before pickup, Pacific time).
    - pickupDays: the days customers can pick up.
    - pickupStart / pickupEnd: first and last pickup time offered (24-hour, every 30 minutes).
+   - dayHours: different pickup hours for certain days (overrides pickupStart / pickupEnd).
+   - hoursText: how the pickup hours are written on the page.
      Several customers can choose the same time.
    - daysAhead: how far ahead customers can order (31 = about a month).
    Items work like the menu (see menu-data.js). An item with fillings gets one order line
@@ -11,8 +13,13 @@ window.HOT_FOOD = {
   title: "Hot Food",
   leadDays: 1,
   pickupDays: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-  pickupStart: "10:00",
-  pickupEnd: "17:00",
+  pickupStart: "12:00",
+  pickupEnd: "19:00",
+  dayHours: {
+    Saturday: { start: "10:00", end: "17:00" },
+    Sunday: { start: "10:00", end: "17:00" }
+  },
+  hoursText: "Monday to Friday 12:00 PM to 7:00 PM, Saturday and Sunday 10:00 AM to 5:00 PM",
   pickupLocation: "",   // set this (e.g. "near 65th St & Fruitridge Rd") if hot food is ever picked up somewhere other than SITE.pickupArea
   daysAhead: 31,
   boxLimit: 30,          // most boxes per pickup day (each half dozen or dozen = 1 box). The booking
