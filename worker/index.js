@@ -44,6 +44,7 @@ export default {
       if (request.method === "POST" && path === "/hot-finalize") return await hotFinalize(request, env, cors);
       if (path === "/release") return await release(request, env, url);
       if (path === "/admin") return await admin(request, env, url);
+      if (path === "/orders") return await ordersPage(request, env, url);
       return json({ error: "Not found" }, 404, cors);
     } catch (err) {
       return json({ error: "Server error" }, 500, cors);
@@ -113,6 +114,7 @@ async function finalize(request, env, cors) {
   const result = await env.DB.prepare(
     "UPDATE bookings SET status = 'booked', expires_at = NULL WHERE (token = ? OR substr(token, 1, ?) = ?) AND (status = 'booked' OR expires_at >= ?)"
   ).bind(token, token.length + 1, token + "-", Date.now()).run();
+  if (result.meta.changes > 0) await saveOrder(env, token, "cake", body.order);
   return json({ ok: result.meta.changes > 0 }, 200, cors);
 }
 
@@ -233,6 +235,7 @@ async function hotFinalize(request, env, cors) {
   const result = await env.DB.prepare(
     "UPDATE hot_boxes SET status = 'booked', expires_at = NULL WHERE token = ? AND (status = 'booked' OR expires_at >= ?)"
   ).bind(token, Date.now()).run();
+  if (result.meta.changes > 0) await saveOrder(env, token, "hot", body.order);
   return json({ ok: result.meta.changes > 0 }, 200, cors);
 }
 
@@ -270,7 +273,11 @@ async function admin(request, env, url) {
     const form = await request.formData();
     if (form.get("hot")) {
       const t = String(form.get("hot"));
-      if (validToken(t)) await env.DB.prepare("DELETE FROM hot_boxes WHERE token = ?").bind(t).run();
+      if (validToken(t)) {
+        await env.DB.prepare("DELETE FROM hot_boxes WHERE token = ?").bind(t).run();
+        await ordersTable(env);
+        await env.DB.prepare("DELETE FROM orders WHERE token = ?").bind(t).run();
+      }
     }
     const picked = await env.DB.prepare("SELECT token FROM bookings WHERE id = ?").bind(Number(form.get("id"))).first();
     if (picked) await deleteOrder(env, picked.token.split("-")[0]);
@@ -310,9 +317,145 @@ async function admin(request, env, url) {
     : '<tr><td colspan="5">No hot food orders.</td></tr>';
   const hotTotals = Object.keys(perDay).map((d) => esc(d) + ": " + perDay[d] + " of " + HOT_BOX_LIMIT + " boxes").join("<br>");
   return page("Booked times",
+    '<p><a href="/orders?key=' + esc(encodeURIComponent(key)) + '">See today\'s orders with full details &rarr;</a></p>' +
     "<table><tr><th>Date</th><th>Time</th><th>Name</th><th>Status</th><th></th></tr>" + list + "</table>" +
     "<h2>Weekend hot food</h2>" + (hotTotals ? "<p>" + hotTotals + "</p>" : "") +
     "<table><tr><th>Pickup date</th><th>Name</th><th>Boxes</th><th>Status</th><th></th></tr>" + hotList + "</table>");
+}
+
+/* ---------- Orders of the day (owner only, opened with the admin key) ----------
+   The site sends each order's details along when it confirms the booking. They are kept in their
+   own table, orders, for ORDER_KEEP_DAYS so past days can still be looked up. */
+const ORDER_KEEP_DAYS = 60;
+
+async function ordersTable(env) {
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS orders (token TEXT PRIMARY KEY, kind TEXT NOT NULL, date TEXT NOT NULL, time TEXT, sort INTEGER, " +
+    "fulfillment TEXT, name TEXT, phone TEXT, email TEXT, address TEXT, items TEXT, total TEXT, payment TEXT, notes TEXT, boxes INTEGER, created_at INTEGER NOT NULL)"
+  ).run();
+}
+
+async function saveOrder(env, token, kind, o) {
+  if (!o || typeof o !== "object") return;
+  const t = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const date = t(o.date, 10);
+  if (!validDate(date)) return;
+  try {
+    await ordersTable(env);
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO orders (token, kind, date, time, sort, fulfillment, name, phone, email, address, items, total, payment, notes, boxes, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(token, kind, date, t(o.time, 20), labelMinutes(t(o.time, 20)), t(o.fulfillment, 20), t(o.name, 100), t(o.phone, 40), t(o.email, 120),
+      t(o.address, 300), t(o.items, 3000), t(o.total, 20), t(o.payment, 40), t(o.notes, 1000), Number(o.boxes) || null, Date.now()).run();
+    await env.DB.prepare("DELETE FROM orders WHERE created_at < ?").bind(Date.now() - ORDER_KEEP_DAYS * 86400000).run();
+  } catch (err) { /* the booking itself is already saved; details are a bonus */ }
+}
+
+/* "1:30 PM" -> 810, for sorting */
+function labelMinutes(label) {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(label).trim());
+  if (!m) return 9999;
+  return ((Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]);
+}
+
+function pacificToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function shiftDate(iso, days) {
+  const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10);
+}
+function longDate(iso) {
+  return new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+async function ordersPage(request, env, url) {
+  const key = url.searchParams.get("key") || "";
+  if (!env.ADMIN_KEY || key.length !== env.ADMIN_KEY.length || key !== env.ADMIN_KEY) {
+    return page("Not allowed", "<p>Not allowed.</p>", 403);
+  }
+  await ordersTable(env);
+  await hotTable(env);
+  await cleanup(env);
+  const today = pacificToday();
+  const date = validDate(url.searchParams.get("date") || "") ? url.searchParams.get("date") : today;
+  const k = "key=" + encodeURIComponent(key);
+  const link = (d, label) => '<a href="/orders?' + esc(k) + "&date=" + d + '">' + label + "</a>";
+
+  const details = await env.DB.prepare("SELECT * FROM orders WHERE date = ?").bind(date).all();
+  const byToken = {};
+  details.results.forEach((r) => { byToken[r.token] = r; });
+  /* Cheesecake orders: every booked time (older orders may have no details saved) */
+  const booked = await env.DB.prepare("SELECT time, name, token FROM bookings WHERE date = ? AND status = 'booked' AND instr(token, '-') = 0").bind(date).all();
+  const extra = await env.DB.prepare("SELECT DISTINCT substr(token, 1, instr(token, '-') - 1) AS base FROM bookings WHERE date = ? AND instr(token, '-') > 0").bind(date).all();
+  const isDel = new Set(extra.results.map((r) => r.base));
+  const cards = booked.results.map((b) => Object.assign({ kind: "cake", time: prettyTime(b.time), sort: toMin(b.time), name: b.name, token: b.token,
+    fulfillment: isDel.has(b.token) ? "Delivery" : "Pickup" }, byToken[b.token] || {}));
+  /* Hot food orders */
+  const hot = await env.DB.prepare("SELECT token, name, COUNT(*) AS boxes FROM hot_boxes WHERE date = ? AND status = 'booked' GROUP BY token").bind(date).all();
+  hot.results.forEach((h) => cards.push(Object.assign({ kind: "hot", name: h.name, token: h.token, boxes: h.boxes, sort: 9999 }, byToken[h.token] || {})));
+  /* Past days: bookings are cleared after the date, so fall back to the saved details */
+  const shown = new Set(cards.map((c) => c.token));
+  details.results.forEach((r) => { if (!shown.has(r.token)) cards.push(r); });
+  cards.sort((a, b) => (a.sort || 9999) - (b.sort || 9999));
+
+  const cakes = cards.filter((c) => c.kind === "cake"), hots = cards.filter((c) => c.kind === "hot");
+  const boxes = hots.reduce((n, c) => n + (Number(c.boxes) || 0), 0);
+  const deliveries = cards.filter((c) => c.fulfillment === "Delivery").length;
+
+  const card = (c) => {
+    const lines = [];
+    if (c.phone) lines.push('Phone: <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>");
+    if (c.email) lines.push('Email: <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>");
+    if (c.fulfillment === "Delivery" && c.address) lines.push('Deliver to: <a href="https://maps.google.com/?q=' + esc(encodeURIComponent(c.address)) + '" target="_blank">' + esc(c.address) + "</a>");
+    if (c.payment) lines.push("Payment: " + esc(c.payment) + (c.total ? " &middot; Total " + esc(c.total) : ""));
+    else if (c.total) lines.push("Total: " + esc(c.total));
+    if (c.boxes && c.kind === "hot") lines.push("Boxes: " + esc(c.boxes));
+    return '<div class="o"><div class="oh"><span class="t">' + esc(c.time || "") + '</span>' +
+      '<span class="tag ' + (c.fulfillment === "Delivery" ? "del" : "pick") + '">' + esc(c.fulfillment || "Pickup") + "</span>" +
+      "<strong>" + esc(c.name || "") + "</strong></div>" +
+      (c.items ? '<pre class="items">' + esc(c.items) + "</pre>" : (c.created_at ? "" : '<p class="muted">Placed before order details were saved: see the order email.</p>')) +
+      (lines.length ? '<p class="meta">' + lines.join("<br>") + "</p>" : "") +
+      (c.notes ? '<p class="notes">Notes: ' + esc(c.notes) + "</p>" : "") + "</div>";
+  };
+
+  /* The next 7 days at a glance */
+  const week = [];
+  for (let i = 0; i < 7; i++) week.push(shiftDate(today, i));
+  const wb = await env.DB.prepare("SELECT date, COUNT(*) AS n FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0 GROUP BY date").bind(week[0], week[6]).all();
+  const wh = await env.DB.prepare("SELECT date, COUNT(DISTINCT token) AS n, COUNT(*) AS b FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked' GROUP BY date").bind(week[0], week[6]).all();
+  const cnt = {};
+  wb.results.forEach((r) => { cnt[r.date] = (cnt[r.date] || 0) + r.n; });
+  wh.results.forEach((r) => { cnt[r.date] = (cnt[r.date] || 0) + r.n; });
+  const weekHtml = '<div class="week">' + week.map((d) => {
+    const label = new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+    return '<a class="day' + (d === date ? " on" : "") + (cnt[d] ? " has" : "") + '" href="/orders?' + esc(k) + "&date=" + d + '">' + esc(label) +
+      "<b>" + (cnt[d] || 0) + "</b></a>";
+  }).join("") + "</div>";
+
+  const body =
+    '<p class="nav">' + link(shiftDate(date, -1), "&larr; Previous day") + (date !== today ? " &middot; " + link(today, "Today") : "") +
+      " &middot; " + link(shiftDate(date, 1), "Next day &rarr;") + "</p>" +
+    '<form method="GET" action="/orders" class="pick"><input type="hidden" name="key" value="' + esc(key) + '">' +
+      '<input type="date" name="date" value="' + date + '"> <button>Go</button></form>' +
+    weekHtml +
+    "<h2>" + esc(longDate(date)) + (date === today ? " (today)" : "") + "</h2>" +
+    '<p class="sum">' + cakes.length + " cake order" + (cakes.length === 1 ? "" : "s") +
+      (hots.length ? " &middot; " + hots.length + " tamale order" + (hots.length === 1 ? "" : "s") + " (" + boxes + " box" + (boxes === 1 ? "" : "es") + ")" : "") +
+      (deliveries ? " &middot; " + deliveries + " deliver" + (deliveries === 1 ? "y" : "ies") : "") + "</p>" +
+    (cakes.length ? "<h3>Cheesecakes and treats</h3>" + cakes.map(card).join("") : "") +
+    (hots.length ? "<h3>Tamales</h3>" + hots.map(card).join("") : "") +
+    (cards.length ? "" : '<p class="muted">No orders for this day.</p>') +
+    '<p class="foot"><a href="/admin?' + esc(k) + '">Booked times and Release buttons</a> &middot; <a href="#" onclick="print();return false">Print this day</a></p>';
+
+  return page("Orders", '<style>body{max-width:44rem}h2{margin:1.25rem 0 .25rem}h3{margin:1.5rem 0 .5rem;color:#8a6d1f}' +
+    ".nav a,.foot a{color:#202b5e}.pick{margin:.5rem 0 1rem}.pick input{font:inherit;padding:.4rem}" +
+    ".week{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.day{flex:1 1 5.5rem;border:1px solid #dcdfea;border-radius:4px;padding:.4rem .5rem;" +
+    "text-decoration:none;color:#555;font-size:.85rem;text-align:center}.day b{display:block;font-size:1.2rem;color:#999}.day.has b{color:#202b5e}" +
+    ".day.on{border-color:#202b5e;background:#f2f4fa}.sum{color:#555}.o{border:1px solid #dcdfea;border-left:4px solid #c9a14a;border-radius:4px;padding:.75rem 1rem;margin:.6rem 0}" +
+    ".oh{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap}.t{font-weight:600;min-width:5rem}.tag{font-size:.75rem;padding:.1rem .45rem;border-radius:3px;background:#eef0f6}" +
+    ".tag.del{background:#fbeccb}.items{white-space:pre-wrap;font:inherit;margin:.5rem 0;background:#fafafa;padding:.5rem .6rem;border-radius:3px}" +
+    ".meta{margin:.25rem 0;font-size:.95rem}.meta a{color:#202b5e}.notes{margin:.25rem 0;font-style:italic}.muted{color:#888}" +
+    "@media print{.nav,.pick,.week,.foot{display:none}.o{break-inside:avoid}}</style>" + body);
 }
 
 /* ---------- Helpers ---------- */
@@ -343,6 +486,8 @@ function windowNote(time, blockTimes) {
    (Matches the delivery rows with substr, not LIKE: Cloudflare's database refuses LIKE patterns over
    50 characters, and tokens are 64.) */
 async function deleteOrder(env, token) {
+  await ordersTable(env);
+  await env.DB.prepare("DELETE FROM orders WHERE token = ?").bind(token).run();
   return env.DB.prepare("DELETE FROM bookings WHERE token = ? OR substr(token, 1, ?) = ?").bind(token, token.length + 1, token + "-").run();
 }
 
