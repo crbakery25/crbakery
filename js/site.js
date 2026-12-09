@@ -48,6 +48,17 @@
         if (it.saleUntil && today > it.saleUntil) { delete it.regularPrice; delete it.promoShort; delete it.promo; }
       });
     });
+    /* A section with smallerOf: "<section id>" lists that section's items in a smaller size, using
+       its own prices (prices: { itemId: price }). Items without a price there are left out. */
+    MENU.sections.forEach(function (s) {
+      if (!s.smallerOf) return;
+      var from = MENU.sections.filter(function (x) { return x.id === s.smallerOf; })[0];
+      s.items = from ? from.items.filter(function (it) { return s.prices[it.id] != null; }).map(function (it) {
+        return { id: s.id + "-" + it.id, name: it.name, sizeLabel: s.sizeLabel, price: s.prices[it.id],
+          description: it.description, image: it.image, alt: it.alt, images: it.images, allergy: it.allergy, allergyShort: it.allergyShort };
+      }) : [];
+    });
+    MENU.sections = MENU.sections.filter(function (s) { return !s.smallerOf || s.items.length; });
   })();
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -160,7 +171,7 @@
 
   function itemsHTML(section) {
     if (section.layout === "rows") {
-      var thumbs = section.items.some(function (i) { return i.image; });
+      var thumbs = !section.noThumbs && section.items.some(function (i) { return i.image; });
       return section.items.map(function (i) { return rowHTML(i, thumbs); }).join("");
     }
     return section.items.map(cardHTML).join("");
@@ -257,7 +268,7 @@
     $(".pop-inner", pop).innerHTML =
       '<div class="pop-photo">' + popPhotoHTML(item) + "</div>" +
       '<div class="pop-text">' +
-      '<h2 id="pop-title">' + esc(item.name) + "</h2>" +
+      '<h2 id="pop-title">' + esc(item.name) + (item.sizeLabel ? ' <span class="pop-size">' + esc(item.sizeLabel) + "</span>" : "") + "</h2>" +
       (item.sizes ? sizesHTML(item) : '<p class="pop-price">' + priceHTML(item, "price") + "</p>") +
       (item.promo ? '<p class="promo-note">' + esc(item.promo) + "</p>" : "") +
       (item.description ? '<p class="pop-desc">' + esc(item.description) + "</p>" : "") +
@@ -852,6 +863,8 @@
       s.items.forEach(function (it) {
         if (it.sizes) {
           it.sizes.forEach(function (z) { rows.push({ id: z.id, name: it.name + ", " + z.label, price: z.price, parent: it.id, allergy: it.allergy, allergyShort: it.allergyShort }); });
+        } else if (it.sizeLabel) {
+          rows.push({ id: it.id, name: it.name + " (" + it.sizeLabel + ")", price: it.price, allergy: it.allergy, allergyShort: it.allergyShort });
         } else {
           rows.push(it);
         }

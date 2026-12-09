@@ -533,3 +533,4 @@ html.pop-open { overflow: hidden; }
 .price-notice-cta a { color: var(--navy); margin-left: .25rem; }
 .price-notice .price-notice-sign { margin-bottom: 0; color: var(--muted); font-style: italic; }
 @media (max-width: 600px) { .price-notice { flex-direction: column; gap: .6rem; } }
+.pop-size { display: inline-block; margin-left: .4rem; padding: .1rem .5rem; border-radius: 999px; background: var(--mist); color: var(--navy); font: 600 .8rem/1.5 var(--sans); vertical-align: middle; }

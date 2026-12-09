@@ -18,6 +18,7 @@
                   each size instead: sizes: [{ id: "x-6", label: "Half dozen", price: 10 }, ...]
                   The menu shows one photo with every size and price; the order form gets a line per size.
 
+   A section with smallerOf: "<section id>" lists that section's cakes in a smaller size (see "six-inch").
    A section can also start on a set day (availableFrom: "YYYY-MM-DD") or be a limited-time special. Add:
    - availableUntil: "YYYY-MM-DD"  (the last day it is offered; the whole
                      section disappears from the site by itself the day after)
@@ -86,6 +87,25 @@ window.MENU = {
         { id: "zesty-lemon",       name: "Zesty Lemon",       price: 40, priceFrom: { date: "2027-01-01", price: 45 }, description: "A creamy cheesecake infused with bright, natural lemon flavor, baked in our signature homemade graham cracker crust. Topped with a silky homemade lemon curd, swirls of whipped cream, and fresh lemon wedges. Tangy, refreshing, and just the right amount of sweet.", image: "images/zesty-lemon.jpg", alt: "Lemon cheesecake with whipped cream and lemon slices", paymentLink: "" },
         { id: "classic-cheesecake", name: "Classic Cheesecake", price: 35, priceFrom: { date: "2027-01-01", price: 40 }, description: "Simple, timeless, and made completely from scratch. Our signature creamy cheesecake is flavored with our own homemade vanilla extract and baked in our homemade graham cracker crust until golden on top. Smooth, rich, and perfectly balanced: pure, classic cheesecake the way it should be. Perfect on its own or with your favorite topping.", image: "images/classic-cheesecake.jpg", alt: "A golden plain cheesecake with a graham cracker crust on a wooden board", paymentLink: "" }
       ]
+    },
+    {
+      id: "six-inch",
+      title: "6-Inch Rounds",
+      description: "All of our signature cheesecakes in a smaller size, perfect for 4 to 6 people.",
+      availableFrom: "2027-01-01",
+      layout: "rows",
+      noThumbs: true,              // a simple price list; the pop-up still shows the cake's photo
+      smallerOf: "signature",      // same cakes and descriptions as the signature rounds
+      sizeLabel: "6-inch",
+      prices: {
+        "pomegranate-cheesecake": 40,
+        "blueberry-crumble": 35, "apple-crumble": 35, "fresh-strawberry": 35,
+        "berry-bliss": 32, "triple-berry": 32,
+        "raspberry": 30, "peach": 30, "classic-blueberry": 30,
+        "zesty-lemon": 28,
+        "classic-cheesecake": 25
+      },
+      items: []
     },
     {
       id: "toppings",
