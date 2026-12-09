@@ -97,11 +97,11 @@ window.MENU = {
       noThumbs: true,              // a simple price list; the pop-up still shows the cake's photo
       smallerOf: "signature",      // same cakes and descriptions as the signature rounds
       sizeLabel: "6-inch",
-      bundleDeal: {                // launch special: $10 off when the order has two 6-inch cakes (once per order)
+      bundleDeal: {                // "Sweet Start Special": $10 off when the order has two 6-inch cakes (once per order)
         from: "2027-01-01", until: "2027-01-15", count: 2, off: 10, maxPerOrder: 1,
-        short: "Launch special",
-        text: "Launch special: two 6-inch flavors for the price of one 9-inch! Get $10 off when you order any two 6-inch cheesecakes, through January 15 (once per order).",
-        label: "Launch special: $10 off two 6-inch cheesecakes"
+        short: "Sweet Start Special",
+        text: "Sweet Start Special: Welcome the new year with a sweet delight! Get $10 off any two 6-inch cheesecakes. That's two flavors for about the price of one 9-inch. January 1\u201315, once per order.",
+        label: "Sweet Start Special: $10 off two 6-inch cheesecakes"
       },
       prices: {
         "pomegranate-cheesecake": 40,
