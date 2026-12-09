@@ -393,6 +393,16 @@
 
   /* Order confirmation: the sent order is kept in this browser tab only (sessionStorage) */
   var CONFIRM_KEY = "crbLastOrder";
+  /* Turns a held time (or hot food boxes) into a booking. Sent as plain text so the browser doesn't need
+     a separate permission check first, and waited for (up to 4 seconds) before leaving the page, so the
+     booking isn't lost when the page changes. Always resolves. */
+  function confirmHold(path, token) {
+    if (!token || !SITE.bookingApi) return Promise.resolve();
+    var done = fetch(SITE.bookingApi.replace(/\/$/, "") + path, {
+      method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ token: token }), keepalive: true
+    }).catch(function () {});
+    return Promise.race([done, new Promise(function (r) { setTimeout(r, 4000); })]);
+  }
   function saveConfirmation(record) {
     try { sessionStorage.setItem(CONFIRM_KEY, JSON.stringify(record)); return true; } catch (e) { return false; }
   }
@@ -995,21 +1005,18 @@
         say(TEST_MODE ? "Test version: your preorder was not sent." : "Online preorders aren't open yet.", TEST_MODE ? "ok" : "error");
         return;
       }
-      function finishBoxes(hold) {
-        if (!hold || !SITE.bookingApi) return;
-        fetch(SITE.bookingApi + "/hot-finalize", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: hold.token }), keepalive: true }).catch(function () {});
-      }
+      function finishBoxes(hold) { return confirmHold("/hot-finalize", hold && hold.token); }
       function send(hold) {
         say("Sending your preorder...", "");
         fetch(SITE.formEndpoint, {
           method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify(payload)
         }).then(function (res) {
           if (!res.ok) throw new Error("bad response");
-          finishBoxes(hold);
-          if (saveConfirmation(record)) { window.location.href = "order-confirmed.html?sent=" + record.sentAt; return; }
-          say("Thanks, " + name + ". Your preorder was sent.", "ok");
-        }).catch(function () { finishBoxes(hold); postPlain(SITE.formEndpoint, payload); });
+          return finishBoxes(hold).then(function () {
+            if (saveConfirmation(record)) { window.location.href = "order-confirmed.html?sent=" + record.sentAt; return; }
+            say("Thanks, " + name + ". Your preorder was sent.", "ok");
+          });
+        }).catch(function () { finishBoxes(hold).then(function () { postPlain(SITE.formEndpoint, payload); }); });
       }
       if (!SITE.bookingApi) { send(null); return; }
       /* Hold the boxes first so the day can't go over its limit */
@@ -1391,15 +1398,7 @@
         return res.json().then(function (body) { return { status: res.status, body: body }; });
       });
     }
-    function finishSlot(booking) {
-      if (!booking || !SITE.bookingApi) return;
-      fetch(SITE.bookingApi + "/finalize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: booking.token }),
-        keepalive: true
-      }).catch(function () {});
-    }
+    function finishSlot(booking) { return confirmHold("/finalize", booking && booking.token); }
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -1449,20 +1448,20 @@
           body: JSON.stringify(payload)
         }).then(function (res) {
           if (!res.ok) throw new Error("bad response");
-          finishSlot(booking);
-          if (saveConfirmation(record)) {
-            // A unique address each time, so the browser never shows an older cached copy of the page
-            window.location.href = "order-confirmed.html?sent=" + record.sentAt;
-            return;
-          }
-          form.reset();
-          $all("[data-qty]", host).forEach(function (i) { i.value = 0; });
-          applyFulfillment();
-          say("Thanks, " + data.name + ". Your order was sent and CR Bakery will follow up by email.", "ok");
+          return finishSlot(booking).then(function () {
+            if (saveConfirmation(record)) {
+              // A unique address each time, so the browser never shows an older cached copy of the page
+              window.location.href = "order-confirmed.html?sent=" + record.sentAt;
+              return;
+            }
+            form.reset();
+            $all("[data-qty]", host).forEach(function (i) { i.value = 0; });
+            applyFulfillment();
+            say("Thanks, " + data.name + ". Your order was sent and CR Bakery will follow up by email.", "ok");
+          });
         }).catch(function () {
           // If the in-page send is blocked, send it as a regular form post instead.
-          finishSlot(booking);
-          postPlain(SITE.formEndpoint, payload);
+          finishSlot(booking).then(function () { postPlain(SITE.formEndpoint, payload); });
         });
       }
 
