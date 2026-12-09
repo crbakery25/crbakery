@@ -135,7 +135,7 @@ window.MENU = {
       id: "half-and-half",
       title: "Best of Both: Half & Half",
       description: "Can't decide? Get the best of both worlds in one round.",
-      availableUntil: "2026-12-31",   // Half & Half cakes are retired starting 2027
+      availableUntil: "2026-12-25",   // Half & Half cakes are retired Dec 26; the 6-inch rounds take their place
       layout: "rows",
       items: [
         { id: "blueberry-apple-crumble",          name: "Blueberry & Apple Crumble",          price: 60, description: "Two of our crumbles in one round: half Blueberry Crumble, with real blueberries, homemade blueberry glaze and a lemon white chocolate ganache drizzle, and half Apple Crumble, with homemade caramel apples. Both topped with our homemade crumble on our signature graham cracker crust.", image: "images/blueberry-apple-crumble.jpg", alt: "Half blueberry, half apple crumble cheesecake", paymentLink: "" },

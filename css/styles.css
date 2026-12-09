@@ -538,3 +538,5 @@ html.pop-open { overflow: hidden; }
 .promo-note--section { margin: .6rem 0 0; padding: .55rem .8rem; background: #fdecea; border-left: 3px solid #b3261e; border-radius: var(--r); color: #8a1c12; font-weight: 600; font-size: .95rem; }
 .promo-note--form { margin: -.2rem 0 .6rem; color: #8a1c12; font-weight: 600; font-size: .9rem; }
 .breakdown-row.is-discount span { color: #8a1c12; font-weight: 600; }
+.promo-note--strip { margin-top: .6rem; padding: .55rem .8rem; background: #fdecea; border-left: 3px solid #b3261e; border-radius: var(--r); color: #8a1c12; font-weight: 600; font-size: .95rem; }
+.promo-badge[hidden] { display: none; }

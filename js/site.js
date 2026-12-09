@@ -323,6 +323,15 @@
       var title = s && $("[data-section-title]", el);
       if (title) title.textContent = s.title;
     });
+    /* Home page strip: show a section's bundle deal while it runs */
+    $all("[data-deal-note]").forEach(function (el) {
+      var s = findSection(el.getAttribute("data-deal-note"));
+      if (s && s.dealActive) { el.textContent = s.bundleDeal.text; el.hidden = false; }
+    });
+    $all("[data-deal-badge]").forEach(function (el) {
+      var s = findSection(el.getAttribute("data-deal-badge"));
+      if (s && s.dealActive) { el.textContent = s.bundleDeal.short; el.hidden = false; }
+    });
     $all("[data-min-price]").forEach(function (el) {
       var s = findSection(el.getAttribute("data-min-price"));
       if (s && s.items.length) {
