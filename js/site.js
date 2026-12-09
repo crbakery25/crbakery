@@ -812,7 +812,7 @@
         _subject: "New CR Bakery weekend hot food preorder from " + name,
         order_type: "Weekend hot food preorder - pickup only, confirm once Venmo payment is received",
         name: name, email: record.email, phone: record.phone, pickup_date: record.date, pickup_time: record.time,
-        pickup_location: "Hot food pickup " + (HF.pickupLocation || ""),
+        pickup_location: HF.pickupLocation ? "Hot food pickup " + HF.pickupLocation : (SITE.pickupArea || ""),
         order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes
       };
       if (chosenDay.holiday) payload.holiday = chosenDay.holiday;
