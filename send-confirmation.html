@@ -34,7 +34,8 @@
         <h1>Send order confirmation</h1>
         <p>For CR Bakery: check the email below, then open it in Gmail or your mail app and press Send.</p>
       </div>
-      <div id="send-confirm-root"></div>
+      <!-- Pickup address used in confirmation emails (kept on this page only, not shown elsewhere on the site) -->
+      <div id="send-confirm-root" data-pickup-address="4321 Woodmoss Ct, Sacramento, CA 95826"></div>
     </div>
   </main>
 
@@ -71,7 +72,7 @@
   <script>
     /* Script version: bump this number (in all six pages) whenever a js file changes, so visitors pick up the new file on their next visit. */
     (function () {
-      var v = 93;
+      var v = 94;
       ["site-config", "menu-data", "hot-food-data", "site"].forEach(function (n) {
         document.write('<script src="js/' + n + '.js?v=' + v + '"><\/script>');
       });

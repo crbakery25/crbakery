@@ -417,7 +417,7 @@
         pickupSpot: s.sp || "", items: (s.it || []).map(function (x) { return { qty: x[0], name: x[1], price: x[2] }; }) };
     } catch (e) { return null; }
   }
-  function confirmEmail(o) {
+  function confirmEmail(o, pickupAddress) {
     var isDelivery = o.fulfillment === "Delivery", word = isDelivery ? "delivery" : "pickup";
     var first = String(o.name || "").split(" ")[0] || "there";
     var day = o.date ? fromISO(o.date) : null;
@@ -437,6 +437,7 @@
     ]);
     if (isDelivery && o.address) body.push("Address: " + o.address);
     if (!isDelivery && o.pickupSpot) body.push("Pickup location: " + o.pickupSpot);
+    else if (!isDelivery && pickupAddress) body.push("Pickup address: " + pickupAddress);
     else if (!isDelivery && SITE.pickupArea) body.push("Pickup area: " + SITE.pickupArea);
     body.push("");
     if (o.payment === "Cash") body.push("Payment: Cash. Please have " + o.total + " ready at " + word + ".");
@@ -457,7 +458,7 @@
       root.innerHTML = "<p>This link is missing the order details. Open it from the order email CR Bakery received.</p>";
       return;
     }
-    var m = confirmEmail(o);
+    var m = confirmEmail(o, root.getAttribute("data-pickup-address") || "");
     root.innerHTML =
       '<div class="confirm-card send-confirm">' +
         '<div class="field"><label for="sc-to">To</label><input id="sc-to" type="email" value="' + esc(m.to) + '"></div>' +
