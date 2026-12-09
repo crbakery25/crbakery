@@ -95,7 +95,6 @@ window.MENU = {
       layout: "rows",
       items: [
         { id: "topping-lemon-curd", name: "Lemon Curd", price: 7, description: "Silky homemade lemon curd, bright and tangy. Contains eggs and butter." },
-        { id: "topping-caramel-apple", name: "Caramel Apple", price: 7, description: "Tender apples cooked in our homemade caramel." },
         { id: "topping-peach", name: "Peach Pur\u00e9e", price: 7, description: "Homemade purée made with real peaches." },
         { id: "topping-strawberry", name: "Strawberry Pur\u00e9e", price: 8, description: "Homemade purée made with real strawberries." },
         { id: "topping-blueberry", name: "Blueberry Pur\u00e9e", price: 8, description: "Homemade purée made with real blueberries." },
