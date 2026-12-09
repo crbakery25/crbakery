@@ -397,6 +397,106 @@
     try { sessionStorage.setItem(CONFIRM_KEY, JSON.stringify(record)); return true; } catch (e) { return false; }
   }
 
+  /* ---------- "Send confirmation" link for CR Bakery ----------
+     Each order email includes a link to send-confirmation.html. The order rides along in the part of the
+     link after "#", which never leaves the browser. That page opens a ready-to-send confirmation email
+     (Gmail or the mail app) addressed to the customer, so CR Bakery can review it and press Send. */
+  function confirmLink(o) {
+    var short = { n: o.name, e: o.email, p: o.phone, f: o.fulfillment, d: o.date, t: o.time, a: o.address || "",
+      pay: o.payment || "", no: o.notes || "", fee: o.fee || 0, mi: o.miles || null, tot: o.total, sp: o.pickupSpot || "",
+      it: o.items.map(function (l) { return [l.qty, l.name, l.price]; }) };
+    var b64 = btoa(unescape(encodeURIComponent(JSON.stringify(short)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return window.location.origin + "/send-confirmation.html#" + b64;
+  }
+  function readConfirmLink(hash) {
+    try {
+      var b64 = hash.replace(/^#/, "").replace(/-/g, "+").replace(/_/g, "/");
+      var s = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      return { name: s.n || "", email: s.e || "", phone: s.p || "", fulfillment: s.f || "Pickup", date: s.d || "", time: s.t || "",
+        address: s.a || "", payment: s.pay || "", notes: s.no || "", fee: Number(s.fee) || 0, miles: s.mi, total: s.tot || "",
+        pickupSpot: s.sp || "", items: (s.it || []).map(function (x) { return { qty: x[0], name: x[1], price: x[2] }; }) };
+    } catch (e) { return null; }
+  }
+  function confirmEmail(o, pickupAddress) {
+    var isDelivery = o.fulfillment === "Delivery", word = isDelivery ? "delivery" : "pickup";
+    var first = String(o.name || "").split(" ")[0] || "there";
+    var day = o.date ? fromISO(o.date) : null;
+    var longDay = day ? day.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "";
+    var shortDay = day ? day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "";
+    var lines = o.items.map(function (l) {
+      return l.price < 0 ? l.name + ": -" + money(l.qty * -l.price) : l.qty + " x " + l.name + " - " + money(l.qty * l.price);
+    });
+    if (isDelivery && o.fee > 0) lines.push("Delivery" + (o.miles ? " (about " + o.miles + " miles)" : "") + " - " + moneyFull(o.fee));
+    var body = [
+      "Hi " + first + ",", "",
+      "Thank you for your order! Your CR Bakery order is confirmed.", "",
+      "ORDER DETAILS"
+    ].concat(lines).concat([
+      "Total: " + o.total, "",
+      (isDelivery ? "Delivery: " : "Pickup: ") + longDay + (o.time ? " at " + o.time : "")
+    ]);
+    if (isDelivery && o.address) body.push("Address: " + o.address);
+    if (!isDelivery && o.pickupSpot) body.push("Pickup location: " + o.pickupSpot);
+    else if (!isDelivery && pickupAddress) body.push("Pickup address: " + pickupAddress);
+    else if (!isDelivery && SITE.pickupArea) body.push("Pickup area: " + SITE.pickupArea);
+    body.push("");
+    if (o.payment === "Cash") body.push("Payment: Cash. Please have " + o.total + " ready at " + word + ".");
+    else body.push("Payment: Venmo. Please send " + o.total + " and add your name to the payment note:", SITE.venmoUrl || "");
+    if (o.notes) body.push("", "Your notes: " + o.notes);
+    body.push("", "If anything changes, just reply to this email.", "", "Thank you so much,", "Cesar", "CR Bakery", "crbakery25.com");
+    return {
+      to: o.email,
+      subject: "Your CR Bakery order is confirmed - " + (isDelivery ? "Delivery " : "Pickup ") + shortDay,
+      body: body.join("\n")
+    };
+  }
+  function initSendConfirmation() {
+    var root = $("#send-confirm-root");
+    if (!root) return;
+    var o = readConfirmLink(window.location.hash);
+    if (!o || !o.items.length) {
+      root.innerHTML = "<p>This link is missing the order details. Open it from the order email CR Bakery received.</p>";
+      return;
+    }
+    var m = confirmEmail(o, root.getAttribute("data-pickup-address") || "");
+    root.innerHTML =
+      '<div class="confirm-card send-confirm">' +
+        '<div class="field"><label for="sc-to">To</label><input id="sc-to" type="email" value="' + esc(m.to) + '"></div>' +
+        '<div class="field"><label for="sc-subject">Subject</label><input id="sc-subject" type="text" value="' + esc(m.subject) + '"></div>' +
+        '<div class="field"><label for="sc-body">Message</label><textarea id="sc-body" rows="26">' + esc(m.body) + "</textarea>" +
+        '<p class="field-hint">You can edit anything here before sending.</p></div>' +
+        '<div class="actions">' +
+          '<a class="btn btn-solid" id="sc-gmail" href="#" target="_blank" rel="noopener">Open in Gmail</a>' +
+          '<a class="btn btn-line" id="sc-mail" href="#">Open in mail app</a>' +
+          '<button type="button" class="btn btn-line" id="sc-copy">Copy message</button>' +
+        "</div>" +
+        '<p class="form-status" id="sc-status" aria-live="polite"></p>' +
+      "</div>";
+    var to = $("#sc-to"), subj = $("#sc-subject"), body = $("#sc-body");
+    function links() {
+      var q = "&to=" + encodeURIComponent(to.value) + "&su=" + encodeURIComponent(subj.value) + "&body=" + encodeURIComponent(body.value);
+      $("#sc-gmail").href = "https://mail.google.com/mail/?view=cm&fs=1&authuser=" + encodeURIComponent(SITE.email || "") + q;
+      $("#sc-mail").href = "mailto:" + encodeURIComponent(to.value).replace(/%40/g, "@") + "?subject=" + encodeURIComponent(subj.value) + "&body=" + encodeURIComponent(body.value);
+    }
+    [to, subj, body].forEach(function (el) { el.addEventListener("input", links); });
+    links();
+    $("#sc-copy").addEventListener("click", function () {
+      var text = body.value, st = $("#sc-status");
+      /* Copies as formatted text too, so web addresses (like the Venmo link) paste as clickable links */
+      var html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">' +
+        esc(text).replace(/(https?:\/\/[^\s<]+)/g, function (u) {
+          var label = /venmo\.com/.test(u) ? "Pay with Venmo" : u;
+          return '<a href="' + u + '">' + label + "</a>";
+        }).replace(/\n/g, "<br>") + "</div>";
+      var copy = window.ClipboardItem && navigator.clipboard && navigator.clipboard.write
+        ? navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })])
+        : navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject();
+      copy.then(function () {
+        st.textContent = "Message copied. Start a new email to " + to.value + ", paste it in, and add the subject."; st.className = "form-status is-ok";
+      }).catch(function () { body.select(); st.textContent = "Select all the message text and copy it."; st.className = "form-status"; });
+    });
+  }
+
   function showPickupNotice(spot) {
     var d = document.createElement("dialog");
     d.className = "item-pop pickup-pop";
@@ -487,7 +587,9 @@
       "</div>" +
       '<div class="actions confirm-actions no-print">' +
         '<button type="button" class="btn btn-line" id="confirm-print">Print order details</button>' +
-        '<a class="btn btn-line" href="menu.html">Back to the menu</a></div>';
+        '<a class="btn btn-line" href="menu.html">Back to the menu</a></div>' +
+      (TEST_MODE ? '<p class="test-preview no-print"><strong>Test site only:</strong> on the live site this link is in the order email CR Bakery gets. ' +
+        '<a href="' + esc(confirmLink(o)) + '" target="_blank" rel="noopener">Preview the "Send confirmation" link</a></p>' : "");
 
     /* Hot food is picked up somewhere else than cakes: make sure the customer sees it */
     if (o.pickupSpot) showPickupNotice(o.pickupSpot);
@@ -882,7 +984,8 @@
         _subject: "New CR Bakery hot food preorder from " + name,
         order_type: "Hot food preorder - " + word.toLowerCase() + ", pay by " + pay.value,
         name: name, email: record.email, phone: record.phone, fulfillment: word, date: record.date, time: record.time,
-        order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes
+        order: text, boxes: boxes, total: record.total, payment: record.payment, notes: record.notes,
+        send_confirmation: confirmLink(record)
       };
       if (isDelivery) payload.address = address;
       else payload.pickup_location = HF.pickupLocation ? "Hot food pickup " + HF.pickupLocation : (SITE.pickupArea || "");
@@ -1334,7 +1437,8 @@
           _subject: "New CR Bakery " + word.toLowerCase() + " order from " + data.name,
           name: data.name, email: data.email, phone: data.phone,
           fulfillment: word, address: data.address, payment: data.payment,
-          order: s.text, estimated_total: s.total, notes: data.notes
+          order: s.text, estimated_total: s.total, notes: data.notes,
+          send_confirmation: confirmLink(record)
         };
         payload[word.toLowerCase() + "_date"] = data.date;
         payload[word.toLowerCase() + "_time"] = data.time;
@@ -1435,6 +1539,7 @@
     showClosureNotice();
     initOrderForm();
     renderConfirmation();
+    initSendConfirmation();
   });
 
   window.CRB = { addItem: function (id) { if (orderApi) orderApi.addItem(id); } };
