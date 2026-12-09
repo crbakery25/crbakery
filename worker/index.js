@@ -44,6 +44,7 @@ export default {
       if (request.method === "POST" && path === "/hot-finalize") return await hotFinalize(request, env, cors);
       if (path === "/release") return await release(request, env, url);
       if (path === "/admin") return await admin(request, env, url);
+      if (path === "/orders") return await ordersPage(request, env, url);
       return json({ error: "Not found" }, 404, cors);
     } catch (err) {
       return json({ error: "Server error" }, 500, cors);
@@ -111,8 +112,9 @@ async function finalize(request, env, cors) {
   if (!token) return json({ error: "Bad request" }, 400, cors);
   if (!validToken(token)) return json({ error: "Bad request" }, 400, cors);
   const result = await env.DB.prepare(
-    "UPDATE bookings SET status = 'booked', expires_at = NULL WHERE (token = ? OR token LIKE ?) AND (status = 'booked' OR expires_at >= ?)"
-  ).bind(token, token + "-%", Date.now()).run();
+    "UPDATE bookings SET status = 'booked', expires_at = NULL WHERE (token = ? OR substr(token, 1, ?) = ?) AND (status = 'booked' OR expires_at >= ?)"
+  ).bind(token, token.length + 1, token + "-", Date.now()).run();
+  if (result.meta.changes > 0) await saveOrder(env, token, "cake", body.order);
   return json({ ok: result.meta.changes > 0 }, 200, cors);
 }
 
@@ -233,6 +235,7 @@ async function hotFinalize(request, env, cors) {
   const result = await env.DB.prepare(
     "UPDATE hot_boxes SET status = 'booked', expires_at = NULL WHERE token = ? AND (status = 'booked' OR expires_at >= ?)"
   ).bind(token, Date.now()).run();
+  if (result.meta.changes > 0) await saveOrder(env, token, "hot", body.order);
   return json({ ok: result.meta.changes > 0 }, 200, cors);
 }
 
@@ -252,7 +255,7 @@ async function release(request, env, url) {
   if (!validToken(token)) return page("Already released", "<p>That time is already open, or the link is not valid.</p>");
   const row = await env.DB.prepare("SELECT date, time, name FROM bookings WHERE token = ?").bind(token).first();
   if (!row) return page("Already released", "<p>That time is already open, or the link is not valid.</p>");
-  const blocks = await env.DB.prepare("SELECT time FROM bookings WHERE token LIKE ? ORDER BY time").bind(token + "-%").all();
+  const blocks = await env.DB.prepare("SELECT time FROM bookings WHERE substr(token, 1, ?) = ? ORDER BY time").bind(token.length + 1, token + "-").all();
   return page("Release this time?",
     "<p><strong>" + esc(row.name) + "</strong><br>" + esc(row.date) + " at " + esc(prettyTime(row.time)) +
     esc(windowNote(row.time, blocks.results.map((b) => b.time))) + "</p>" +
@@ -270,7 +273,11 @@ async function admin(request, env, url) {
     const form = await request.formData();
     if (form.get("hot")) {
       const t = String(form.get("hot"));
-      if (validToken(t)) await env.DB.prepare("DELETE FROM hot_boxes WHERE token = ?").bind(t).run();
+      if (validToken(t)) {
+        await env.DB.prepare("DELETE FROM hot_boxes WHERE token = ?").bind(t).run();
+        await ordersTable(env);
+        await env.DB.prepare("DELETE FROM orders WHERE token = ?").bind(t).run();
+      }
     }
     const picked = await env.DB.prepare("SELECT token FROM bookings WHERE id = ?").bind(Number(form.get("id"))).first();
     if (picked) await deleteOrder(env, picked.token.split("-")[0]);
@@ -310,9 +317,325 @@ async function admin(request, env, url) {
     : '<tr><td colspan="5">No hot food orders.</td></tr>';
   const hotTotals = Object.keys(perDay).map((d) => esc(d) + ": " + perDay[d] + " of " + HOT_BOX_LIMIT + " boxes").join("<br>");
   return page("Booked times",
+    '<p><a href="/orders?key=' + esc(encodeURIComponent(key)) + '">See today\'s orders with full details &rarr;</a></p>' +
     "<table><tr><th>Date</th><th>Time</th><th>Name</th><th>Status</th><th></th></tr>" + list + "</table>" +
     "<h2>Weekend hot food</h2>" + (hotTotals ? "<p>" + hotTotals + "</p>" : "") +
     "<table><tr><th>Pickup date</th><th>Name</th><th>Boxes</th><th>Status</th><th></th></tr>" + hotList + "</table>");
+}
+
+/* ---------- Orders of the day (owner only, opened with the admin key) ----------
+   The site sends each order's details along when it confirms the booking. They are kept in their
+   own table, orders, for ORDER_KEEP_DAYS so past days can still be looked up. */
+const ORDER_KEEP_DAYS = 60;
+
+async function ordersTable(env) {
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS orders (token TEXT PRIMARY KEY, kind TEXT NOT NULL, date TEXT NOT NULL, time TEXT, sort INTEGER, " +
+    "fulfillment TEXT, name TEXT, phone TEXT, email TEXT, address TEXT, items TEXT, total TEXT, payment TEXT, notes TEXT, boxes INTEGER, created_at INTEGER NOT NULL, manual INTEGER)"
+  ).run();
+  /* Tables made before "manual" existed get the column once */
+  const cols = await env.DB.prepare("PRAGMA table_info(orders)").all();
+  if (!cols.results.some((c) => c.name === "manual")) await env.DB.prepare("ALTER TABLE orders ADD COLUMN manual INTEGER").run();
+}
+
+async function saveOrder(env, token, kind, o) {
+  if (!o || typeof o !== "object") return;
+  const t = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const date = t(o.date, 10);
+  if (!validDate(date)) return;
+  try {
+    await ordersTable(env);
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO orders (token, kind, date, time, sort, fulfillment, name, phone, email, address, items, total, payment, notes, boxes, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(token, kind, date, t(o.time, 20), labelMinutes(t(o.time, 20)), t(o.fulfillment, 20), t(o.name, 100), t(o.phone, 40), t(o.email, 120),
+      t(o.address, 300), t(o.items, 3000), t(o.total, 20), t(o.payment, 40), t(o.notes, 1000), Number(o.boxes) || null, Date.now()).run();
+    await env.DB.prepare("DELETE FROM orders WHERE created_at < ?").bind(Date.now() - ORDER_KEEP_DAYS * 86400000).run();
+  } catch (err) { /* the booking itself is already saved; details are a bonus */ }
+}
+
+/* Every order for one date: booked times, tamale boxes and saved details, each order once */
+async function dayOrders(env, date) {
+  const details = await env.DB.prepare("SELECT * FROM orders WHERE date = ?").bind(date).all();
+  const byToken = {};
+  details.results.forEach((r) => { byToken[r.token] = r; });
+  /* Cheesecake orders: every booked time (older orders may have no details saved) */
+  const booked = await env.DB.prepare("SELECT time, name, token FROM bookings WHERE date = ? AND status = 'booked' AND instr(token, '-') = 0").bind(date).all();
+  const extra = await env.DB.prepare("SELECT DISTINCT substr(token, 1, instr(token, '-') - 1) AS base FROM bookings WHERE date = ? AND instr(token, '-') > 0").bind(date).all();
+  const isDel = new Set(extra.results.map((r) => r.base));
+  const cards = booked.results.map((b) => Object.assign({ kind: "cake", time: prettyTime(b.time), sort: toMin(b.time), name: b.name, token: b.token,
+    fulfillment: isDel.has(b.token) ? "Delivery" : "Pickup" }, byToken[b.token] || {}));
+  /* Hot food orders */
+  const hot = await env.DB.prepare("SELECT token, name, COUNT(*) AS boxes FROM hot_boxes WHERE date = ? AND status = 'booked' GROUP BY token").bind(date).all();
+  hot.results.forEach((h) => cards.push(Object.assign({ kind: "hot", name: h.name, token: h.token, boxes: h.boxes, sort: 9999 }, byToken[h.token] || {})));
+  /* Past days: bookings are cleared after the date, so fall back to the saved details */
+  const shown = new Set(cards.map((c) => c.token));
+  details.results.forEach((r) => { if (!shown.has(r.token)) cards.push(r); });
+  cards.sort((a, b) => (a.sort || 9999) - (b.sort || 9999));
+  return cards;
+}
+
+/* What to make: adds up the items of a group of orders.
+   Order lines look like "2 x Pomegranate Cheesecake ($50 each...)" or, for a mixed tamale box,
+   "1 x Mixed Tamales, Dozen (6 Pork, 6 Chicken) ($35 each)". Lines that can't be read (orders typed
+   in by hand) are listed as they are. */
+function prepTotals(orders, isHot) {
+  const items = {}, fill = {}, loose = [];
+  let tamales = 0;
+  orders.forEach((o) => {
+    String(o.items || "").split("\n").map((l) => l.trim()).filter(Boolean).forEach((line) => {
+      if (/^delivery\b/i.test(line) || /^[^:]+: -\$/.test(line)) return;   // delivery fee, discounts
+      const m = /^(\d+)\s*x\s+(.+?)(?:\s+\(\$[^)]*\))?$/.exec(line);
+      if (!m) { loose.push(o.name + ": " + line); return; }
+      const qty = Number(m[1]); let name = m[2].trim();
+      if (isHot) {
+        const per = /half dozen/i.test(name) ? 6 : /dozen/i.test(name) ? 12 : 0;
+        const mix = /\(([^)]*\d[^)]*)\)$/.exec(name);
+        if (mix) {
+          mix[1].split(",").forEach((part) => {
+            const f = /^(\d+)\s+(.+)$/.exec(part.trim());
+            if (f) { fill[f[2]] = (fill[f[2]] || 0) + qty * Number(f[1]); tamales += qty * Number(f[1]); }
+          });
+          name = name.replace(/\s*\([^)]*\)$/, "");
+        } else if (per) {
+          const f = name.replace(/\s*Tamales.*$/i, "").trim();
+          fill[f] = (fill[f] || 0) + qty * per; tamales += qty * per;
+        }
+      }
+      items[name] = (items[name] || 0) + qty;
+    });
+  });
+  return { items: items, fill: fill, tamales: tamales, loose: loose };
+}
+
+function prepHtml(orders, isHot) {
+  if (!orders.length) return '<p class="muted">Nothing to prep.</p>';
+  const t = prepTotals(orders, isHot);
+  let html = "";
+  if (isHot && t.tamales) {
+    html += '<div class="prep-box"><p class="prep-head">Tamales to make: <strong>' + t.tamales + "</strong></p><ul>" +
+      Object.keys(t.fill).sort().map((f) => "<li><strong>" + t.fill[f] + "</strong> " + esc(f) + "</li>").join("") + "</ul></div>";
+  }
+  const names = Object.keys(t.items).sort();
+  if (names.length) {
+    html += '<div class="prep-box"><p class="prep-head">' + (isHot ? "Boxes to pack" : "To make") + "</p><ul>" +
+      names.map((n) => "<li><strong>" + t.items[n] + " &times;</strong> " + esc(n) + "</li>").join("") + "</ul></div>";
+  }
+  if (t.loose.length) html += '<div class="prep-box"><p class="prep-head">Also (orders added by hand)</p><ul>' + t.loose.map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul></div>";
+  const noDetail = orders.filter((o) => !o.items).length;
+  if (noDetail) html += '<p class="muted small">' + noDetail + " order" + (noDetail === 1 ? " has" : "s have") + " no saved items: check the order email.</p>";
+  html += '<p class="prep-list">' + orders.map((o) => esc(o.time || "") + " &middot; " + esc(o.name || "") + " &middot; " + esc(o.fulfillment || "Pickup")).join("<br>") + "</p>";
+  return html;
+}
+
+/* The "Add an order" form on the orders page */
+function addForm(k, date, v, message) {
+  const val = (n, d) => esc(v[n] != null ? v[n] : (d || ""));
+  const sel = (n, opt, d) => ((v[n] || d) === opt ? " selected" : "");
+  const times = [];
+  for (let m = 10 * 60; m <= CLOSE_MIN; m += SLOT_MIN) times.push(prettyTime(fromMin(m)));
+  return '<details class="add"' + (message && message.indexOf("err") !== -1 ? " open" : "") + "><summary>+ Add an order by hand</summary>" +
+    '<form method="POST" action="/orders?' + esc(k) + "&date=" + date + '"><input type="hidden" name="action" value="add">' +
+    '<div class="row"><div><label>What</label><select name="kind"><option value="cake"' + sel("kind", "cake", "cake") + ">Cheesecakes and treats</option>" +
+      '<option value="hot"' + sel("kind", "hot") + ">Tamales</option></select></div>" +
+      '<div><label>Pickup or delivery</label><select name="fulfillment"><option' + sel("fulfillment", "Pickup", "Pickup") + ">Pickup</option><option" + sel("fulfillment", "Delivery") + ">Delivery</option></select></div></div>" +
+    '<div class="row"><div><label>Date</label><input type="date" name="date" required value="' + val("date", date) + '"></div>' +
+      '<div><label>Time</label><select name="time" required>' + times.map((t) => "<option" + sel("time", t) + ">" + t + "</option>").join("") + "</select></div></div>" +
+    '<label>Name</label><input name="name" required value="' + val("name") + '">' +
+    '<div class="row"><div><label>Phone</label><input name="phone" type="tel" value="' + val("phone") + '"></div>' +
+      '<div><label>Email</label><input name="email" type="email" value="' + val("email") + '"></div></div>' +
+    '<label>Delivery address (deliveries only)</label><input name="address" value="' + val("address") + '">' +
+    '<label>Items (one per line)</label><textarea name="items" rows="4" required placeholder="1 x Pomegranate Cheesecake&#10;1 dozen Pork Tamales">' + val("items") + "</textarea>" +
+    '<div class="row"><div><label>Total</label><input name="total" placeholder="$50" value="' + val("total") + '"></div>' +
+      '<div><label>Payment</label><select name="payment"><option' + sel("payment", "Venmo", "Venmo") + ">Venmo</option><option" + sel("payment", "Cash") + ">Cash</option><option" + sel("payment", "Paid") + ">Paid</option></select></div>" +
+      '<div><label>Tamale boxes</label><input name="boxes" type="number" min="0" max="' + HOT_BOX_LIMIT + '" value="' + val("boxes") + '" placeholder="tamales only"></div></div>' +
+    '<label>Notes</label><input name="notes" value="' + val("notes") + '">' +
+    '<label class="chk"><input type="checkbox" name="block" value="1"' + (v.date && !v.block ? "" : " checked") + "> Block this time on the website (tamales: count the boxes toward the daily limit)</label>" +
+    "<button>Add order</button></form></details>";
+}
+
+/* Saves an order typed in by CR Bakery. Cheesecake orders can book their time (a delivery holds
+   its 2-hour window) and tamale orders can take their boxes, so the website won't double-book. */
+async function addManualOrder(env, form) {
+  const g = (n, max) => String(form.get(n) || "").trim().slice(0, max);
+  const v = { kind: g("kind", 10) === "hot" ? "hot" : "cake", fulfillment: g("fulfillment", 20) === "Delivery" ? "Delivery" : "Pickup",
+    date: g("date", 10), time: g("time", 20), name: g("name", 100), phone: g("phone", 40), email: g("email", 120), address: g("address", 300),
+    items: g("items", 3000), total: g("total", 20), payment: g("payment", 40), notes: g("notes", 1000), boxes: g("boxes", 3), block: !!form.get("block") };
+  if (!validDate(v.date) || !v.name || !v.items) return { ok: false, error: "Please fill in the date, name and items.", values: v };
+  const mins = labelMinutes(v.time);
+  if (mins === 9999) return { ok: false, error: "Please choose a time.", values: v };
+  if (v.total && !v.total.startsWith("$")) v.total = "$" + v.total;
+  const token = randomToken();
+  const now = Date.now();
+  if (v.block && v.kind === "cake") {
+    const t24 = fromMin(mins);
+    const times = v.fulfillment === "Delivery" ? deliveryWindow(t24) : [t24];
+    const span = [toMin(times[0]), toMin(times[times.length - 1]) + SLOT_MIN - 1];
+    const clash = await env.DB.prepare(
+      "SELECT name, time FROM bookings WHERE date = ? AND (CAST(substr(time, 1, 2) AS INTEGER) * 60 + CAST(substr(time, 4, 2) AS INTEGER)) BETWEEN ? AND ? LIMIT 1"
+    ).bind(v.date, span[0], span[1]).first();
+    if (clash) return { ok: false, values: v, error: "That time is already taken by " + clash.name + "'s order" + (v.fulfillment === "Delivery" ? " (a delivery needs 1 hour free on each side)" : "") +
+      ". Choose another time, or untick \"Block this time\" to save it anyway." };
+    let extra = 0;
+    await env.DB.batch(times.map((t) => env.DB.prepare(
+      "INSERT INTO bookings (date, time, name, status, token, ip, created_at, expires_at) VALUES (?, ?, ?, 'booked', ?, 'manual', ?, NULL)"
+    ).bind(v.date, t, v.name, t === t24 ? token : token + "-" + (++extra), now)));
+  }
+  const boxes = Math.max(0, Math.min(HOT_BOX_LIMIT, parseInt(v.boxes, 10) || 0));
+  if (v.block && v.kind === "hot" && boxes > 0) {
+    const taken = await env.DB.prepare("SELECT slot FROM hot_boxes WHERE date = ?").bind(v.date).all();
+    const used = new Set(taken.results.map((r) => r.slot));
+    const free = [];
+    for (let n = 1; n <= HOT_BOX_LIMIT && free.length < boxes; n++) if (!used.has(n)) free.push(n);
+    if (free.length < boxes) return { ok: false, values: v, error: "Only " + (HOT_BOX_LIMIT - used.size) + " tamale boxes are left that day. Lower the boxes, or untick \"Block\" to save it anyway." };
+    await env.DB.batch(free.map((n) => env.DB.prepare(
+      "INSERT INTO hot_boxes (date, slot, name, token, status, ip, created_at, expires_at) VALUES (?, ?, ?, ?, 'booked', 'manual', ?, NULL)"
+    ).bind(v.date, n, v.name, token, now)));
+  }
+  await ordersTable(env);
+  await env.DB.prepare(
+    "INSERT INTO orders (token, kind, date, time, sort, fulfillment, name, phone, email, address, items, total, payment, notes, boxes, created_at, manual) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+  ).bind(token, v.kind, v.date, v.time, mins, v.fulfillment, v.name, v.phone, v.email, v.fulfillment === "Delivery" ? v.address : "",
+    v.items, v.total, v.payment, v.notes, boxes || null, now).run();
+  return { ok: true, values: v };
+}
+
+/* "1:30 PM" -> 810, for sorting */
+function labelMinutes(label) {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(label).trim());
+  if (!m) return 9999;
+  return ((Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]);
+}
+
+function pacificToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function shiftDate(iso, days) {
+  const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10);
+}
+function longDate(iso) {
+  return new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+async function ordersPage(request, env, url) {
+  const key = url.searchParams.get("key") || "";
+  if (!env.ADMIN_KEY || key.length !== env.ADMIN_KEY.length || key !== env.ADMIN_KEY) {
+    return page("Not allowed", "<p>Not allowed.</p>", 403);
+  }
+  await ordersTable(env);
+  await hotTable(env);
+  await cleanup(env);
+  const today = pacificToday();
+  let date = validDate(url.searchParams.get("date") || "") ? url.searchParams.get("date") : today;
+  const k = "key=" + encodeURIComponent(key);
+  const link = (d, label) => '<a href="/orders?' + esc(k) + "&date=" + d + '">' + label + "</a>";
+
+  /* Adding an order by hand, or removing one */
+  let message = "", formValues = {};
+  if (request.method === "POST") {
+    const form = await request.formData();
+    const action = String(form.get("action") || "");
+    if (action === "remove") {
+      const t = String(form.get("token") || "");
+      if (validToken(t)) {
+        await deleteOrder(env, t);
+        await env.DB.prepare("DELETE FROM hot_boxes WHERE token = ?").bind(t).run();
+        message = '<p class="msg ok">Order removed. Its time (or tamale boxes) is open again.</p>';
+      }
+    } else if (action === "add") {
+      const r = await addManualOrder(env, form);
+      formValues = r.values;
+      if (r.ok) { date = r.values.date; formValues = {}; message = '<p class="msg ok">Order added for ' + esc(r.values.name) + ".</p>"; }
+      else message = '<p class="msg err">' + esc(r.error) + "</p>";
+    }
+  }
+
+  const cards = await dayOrders(env, date);
+  const tomorrow = shiftDate(date, 1);
+  const next = await dayOrders(env, tomorrow);
+  const cakes = cards.filter((c) => c.kind === "cake"), hots = cards.filter((c) => c.kind === "hot");
+  const boxes = hots.reduce((n, c) => n + (Number(c.boxes) || 0), 0);
+  const deliveries = cards.filter((c) => c.fulfillment === "Delivery").length;
+  const dayName = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
+  /* One section per kind of food: what goes out on the chosen day, then what to prep for the next day */
+  const section = (title, todays, tomorrows, isHot) =>
+    '<section class="kind"><h3>' + esc(title) + "</h3>" +
+      '<h4 class="out">Pickups and deliveries ' + (date === today ? "today" : "") + " &middot; " + esc(dayName(date)) + "</h4>" +
+      (todays.length ? todays.map(card).join("") : '<p class="muted">None.</p>') +
+      '<h4 class="prep">Prep for ' + (date === today ? "tomorrow\'s" : "next day\'s") + " orders &middot; " + esc(dayName(tomorrow)) + "</h4>" +
+      prepHtml(tomorrows, isHot) + "</section>";
+
+  const card = (c) => {
+    const lines = [];
+    if (c.phone) lines.push('Phone: <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>");
+    if (c.email) lines.push('Email: <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>");
+    if (c.fulfillment === "Delivery" && c.address) lines.push('Deliver to: <a href="https://maps.google.com/?q=' + esc(encodeURIComponent(c.address)) + '" target="_blank">' + esc(c.address) + "</a>");
+    if (c.payment) lines.push("Payment: " + esc(c.payment) + (c.total ? " &middot; Total " + esc(c.total) : ""));
+    else if (c.total) lines.push("Total: " + esc(c.total));
+    if (c.boxes && c.kind === "hot") lines.push("Boxes: " + esc(c.boxes));
+    return '<div class="o"><div class="oh"><span class="t">' + esc(c.time || "") + '</span>' +
+      '<span class="tag ' + (c.fulfillment === "Delivery" ? "del" : "pick") + '">' + esc(c.fulfillment || "Pickup") + "</span>" +
+      "<strong>" + esc(c.name || "") + "</strong></div>" +
+      (c.items ? '<pre class="items">' + esc(c.items) + "</pre>" : (c.created_at ? "" : '<p class="muted">Placed before order details were saved: see the order email.</p>')) +
+      (lines.length ? '<p class="meta">' + lines.join("<br>") + "</p>" : "") +
+      (c.notes ? '<p class="notes">Notes: ' + esc(c.notes) + "</p>" : "") +
+      (c.manual ? '<p class="muted small">Added by hand</p>' : "") +
+      '<form method="POST" action="/orders?' + esc(k) + "&date=" + date + '" class="rm" onsubmit="return confirm(\'Remove this order? Its time will open up for other customers.\')">' +
+      '<input type="hidden" name="action" value="remove"><input type="hidden" name="token" value="' + esc(c.token) + '">' +
+      '<button class="link">Remove order</button></form></div>';
+  };
+
+  /* The next 7 days at a glance */
+  const week = [];
+  for (let i = 0; i < 7; i++) week.push(shiftDate(today, i));
+  /* Count each order once, whether it has a booked time, tamale boxes, saved details, or all three */
+  const toks = {};
+  const addTok = (rows) => rows.results.forEach((r) => { (toks[r.date] = toks[r.date] || new Set()).add(r.t); });
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0").bind(week[0], week[6]).all());
+  addTok(await env.DB.prepare("SELECT DISTINCT date, token AS t FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked'").bind(week[0], week[6]).all());
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(week[0], week[6]).all());
+  const cnt = {};
+  Object.keys(toks).forEach((d) => { cnt[d] = toks[d].size; });
+  const weekHtml = '<div class="week">' + week.map((d) => {
+    const label = new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+    return '<a class="day' + (d === date ? " on" : "") + (cnt[d] ? " has" : "") + '" href="/orders?' + esc(k) + "&date=" + d + '">' + esc(label) +
+      "<b>" + (cnt[d] || 0) + "</b></a>";
+  }).join("") + "</div>";
+
+  const body =
+    '<p class="nav">' + link(shiftDate(date, -1), "&larr; Previous day") + (date !== today ? " &middot; " + link(today, "Today") : "") +
+      " &middot; " + link(shiftDate(date, 1), "Next day &rarr;") + "</p>" +
+    '<form method="GET" action="/orders" class="pick"><input type="hidden" name="key" value="' + esc(key) + '">' +
+      '<input type="date" name="date" value="' + date + '"> <button>Go</button></form>' +
+    weekHtml +
+    message +
+    "<h2>" + esc(longDate(date)) + (date === today ? " (today)" : "") + "</h2>" +
+    '<p class="sum">' + cakes.length + " cake order" + (cakes.length === 1 ? "" : "s") +
+      (hots.length ? " &middot; " + hots.length + " tamale order" + (hots.length === 1 ? "" : "s") + " (" + boxes + " box" + (boxes === 1 ? "" : "es") + ")" : "") +
+      (deliveries ? " &middot; " + deliveries + " deliver" + (deliveries === 1 ? "y" : "ies") : "") + "</p>" +
+    section("Cheesecakes and treats", cakes, next.filter((c) => c.kind === "cake"), false) +
+    section("Hot food (tamales)", hots, next.filter((c) => c.kind === "hot"), true) +
+    addForm(k, date, formValues, message) +
+    '<p class="foot"><a href="/admin?' + esc(k) + '">Booked times and Release buttons</a> &middot; <a href="#" onclick="print();return false">Print this day</a></p>';
+
+  return page("Orders", '<style>body{max-width:44rem}h2{margin:1.25rem 0 .25rem}h3{margin:1.5rem 0 .5rem;color:#8a6d1f}' +
+    ".nav a,.foot a{color:#202b5e}.pick{margin:.5rem 0 1rem}.pick input{font:inherit;padding:.4rem}" +
+    ".week{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.day{flex:1 1 5.5rem;border:1px solid #dcdfea;border-radius:4px;padding:.4rem .5rem;" +
+    "text-decoration:none;color:#555;font-size:.85rem;text-align:center}.day b{display:block;font-size:1.2rem;color:#999}.day.has b{color:#202b5e}" +
+    ".day.on{border-color:#202b5e;background:#f2f4fa}.sum{color:#555}.o{border:1px solid #dcdfea;border-left:4px solid #c9a14a;border-radius:4px;padding:.75rem 1rem;margin:.6rem 0}" +
+    ".oh{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap}.t{font-weight:600;min-width:5rem}.tag{font-size:.75rem;padding:.1rem .45rem;border-radius:3px;background:#eef0f6}" +
+    ".tag.del{background:#fbeccb}.items{white-space:pre-wrap;font:inherit;margin:.5rem 0;background:#fafafa;padding:.5rem .6rem;border-radius:3px}" +
+    ".meta{margin:.25rem 0;font-size:.95rem}.meta a{color:#202b5e}.notes{margin:.25rem 0;font-style:italic}.muted{color:#888}" +
+    ".kind{margin-top:1.5rem;padding-top:.5rem;border-top:2px solid #202b5e}h4{margin:1.1rem 0 .4rem;font-size:1rem;padding:.35rem .6rem;border-radius:3px}" +
+    "h4.out{background:#eef0f6;color:#202b5e}h4.prep{background:#fbeccb;color:#6b5114}.prep-box{border:1px dashed #c9a14a;border-radius:4px;padding:.5rem .9rem;margin:.5rem 0}" +
+    ".prep-head{margin:.2rem 0;font-weight:600}.prep-box ul{margin:.3rem 0;padding-left:1.2rem}.prep-list{font-size:.9rem;color:#555}" +
+    ".msg{padding:.6rem .8rem;border-radius:4px}.msg.ok{background:#e7f4ea}.msg.err{background:#fbe3e3}.small{font-size:.85rem;margin:.25rem 0}" +
+    ".rm{margin-top:.4rem}button.link{background:none;color:#a33;padding:0;font-size:.85rem;text-decoration:underline}" +
+    "details.add{margin:2rem 0;border:1px solid #dcdfea;border-radius:4px;padding:.75rem 1rem}details.add summary{cursor:pointer;font-weight:600;color:#202b5e}" +
+    ".add label{display:block;margin:.7rem 0 .2rem;font-size:.9rem}.add input,.add select,.add textarea{font:inherit;width:100%;box-sizing:border-box;padding:.45rem;border:1px solid #c5c9d8;border-radius:3px}" +
+    ".add .row{display:flex;gap:.75rem}.add .row>div{flex:1}.add .chk{display:flex;gap:.5rem;align-items:center;margin-top:.8rem}.add .chk input{width:auto}.add button{margin-top:1rem}" +
+    "@media print{.nav,.pick,.week,.foot,.rm,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
 }
 
 /* ---------- Helpers ---------- */
@@ -339,9 +662,13 @@ function windowNote(time, blockTimes) {
   return " (delivery, holds " + prettyTime(fromMin(all[0])) + " - " + prettyTime(fromMin(all[all.length - 1] + SLOT_MIN)) + ")";
 }
 
-/* Frees an order's time, plus the rest of the window if it was a delivery */
+/* Frees an order's time, plus the rest of the window if it was a delivery.
+   (Matches the delivery rows with substr, not LIKE: Cloudflare's database refuses LIKE patterns over
+   50 characters, and tokens are 64.) */
 async function deleteOrder(env, token) {
-  return env.DB.prepare("DELETE FROM bookings WHERE token = ? OR token LIKE ?").bind(token, token + "-%").run();
+  await ordersTable(env);
+  await env.DB.prepare("DELETE FROM orders WHERE token = ?").bind(token).run();
+  return env.DB.prepare("DELETE FROM bookings WHERE token = ? OR substr(token, 1, ?) = ?").bind(token, token.length + 1, token + "-").run();
 }
 
 function validToken(s) {
