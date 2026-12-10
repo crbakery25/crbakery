@@ -410,7 +410,13 @@ function prepTotals(orders, isHot) {
   return { items: items, fill: fill, tamales: tamales, loose: loose };
 }
 
-function prepHtml(orders, isHot) {
+/* prep: how many of each cheesecake/treat are finished for a pickup date */
+async function prepTable(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS prep (date TEXT NOT NULL, item TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (date, item))").run();
+}
+
+/* opts (cheesecakes only): { k, viewDate, prepDate, done: { itemName: count } } adds "done" buttons per item */
+function prepHtml(orders, isHot, opts) {
   if (!orders.length) return '<p class="muted">Nothing to prep.</p>';
   const t = prepTotals(orders, isHot);
   let html = "";
@@ -419,7 +425,25 @@ function prepHtml(orders, isHot) {
       Object.keys(t.fill).sort().map((f) => "<li><strong>" + t.fill[f] + "</strong> " + esc(f) + "</li>").join("") + "</ul></div>";
   }
   const names = Object.keys(t.items).sort();
-  if (names.length) {
+  if (names.length && opts) {
+    const done = opts.done || {};
+    const form = (item, change, label, cls) =>
+      '<form method="POST" action="/orders?' + esc(opts.k) + "&date=" + opts.viewDate + '">' +
+      '<input type="hidden" name="action" value="prep"><input type="hidden" name="prepdate" value="' + opts.prepDate + '">' +
+      '<input type="hidden" name="item" value="' + esc(item) + '"><input type="hidden" name="change" value="' + change + '">' +
+      '<button class="' + cls + '">' + label + "</button></form>";
+    const total = names.reduce((n, x) => n + t.items[x], 0);
+    const finished = names.reduce((n, x) => n + Math.min(t.items[x], done[x] || 0), 0);
+    html += '<div class="prep-box" id="prep-cake"><p class="prep-head">To make <span class="prog">' + finished + " of " + total + " done</span></p><ul class=\"todo\">" +
+      names.map((n) => {
+        const need = t.items[n], d = Math.min(need, done[n] || 0), all = d >= need;
+        const btns = all ? form(n, "undo", "Undo", "undo")
+          : need === 1 ? form(n, "up", "Mark done", "mark")
+          : form(n, "up", "+1 done", "mark") + form(n, "all", "All done", "mark") + (d ? form(n, "undo", "Undo", "undo") : "");
+        return '<li class="' + (all ? "is-done" : "") + '"><span class="what">' + (all ? "&check; " : "") + "<strong>" + need + " &times;</strong> " + esc(n) +
+          (need > 1 && d && !all ? ' <span class="part">(' + d + " of " + need + " done)</span>" : "") + '</span><span class="pb">' + btns + "</span></li>";
+      }).join("") + "</ul></div>";
+  } else if (names.length) {
     html += '<div class="prep-box"><p class="prep-head">' + (isHot ? "Boxes to pack" : "To make") + "</p><ul>" +
       names.map((n) => "<li><strong>" + t.items[n] + " &times;</strong> " + esc(n) + "</li>").join("") + "</ul></div>";
   }
@@ -542,6 +566,21 @@ async function ordersPage(request, env, url) {
   if (request.method === "POST") {
     const form = await request.formData();
     const action = String(form.get("action") || "");
+    if (action === "prep") {
+      /* A cheesecake or treat finished (or undone) for a pickup date */
+      const pd = String(form.get("prepdate") || ""), item = String(form.get("item") || "").slice(0, 200), change = String(form.get("change") || "");
+      if (validDate(pd) && item) {
+        await prepTable(env);
+        if (change === "up") {
+          await env.DB.prepare("INSERT INTO prep (date, item, done) VALUES (?, ?, 1) ON CONFLICT (date, item) DO UPDATE SET done = done + 1").bind(pd, item).run();
+        } else if (change === "all") {
+          await env.DB.prepare("INSERT INTO prep (date, item, done) VALUES (?, ?, 999) ON CONFLICT (date, item) DO UPDATE SET done = 999").bind(pd, item).run();
+        } else {
+          await env.DB.prepare("DELETE FROM prep WHERE date = ? AND item = ?").bind(pd, item).run();
+        }
+      }
+      return Response.redirect(url.origin + "/orders?" + k + "&date=" + date + "#prep-cake", 303);
+    }
     if (action === "status") {
       /* Mark paid / picked up (delivered), or undo. Orders saved before details were kept get a small row. */
       const t = String(form.get("token") || ""), field = form.get("field") === "paid" ? "paid_at" : "done_at";
@@ -574,6 +613,10 @@ async function ordersPage(request, env, url) {
   const cards = await dayOrders(env, date);
   const tomorrow = shiftDate(date, 1);
   const next = await dayOrders(env, tomorrow);
+  await prepTable(env);
+  const prepDone = {};
+  (await env.DB.prepare("SELECT item, done FROM prep WHERE date = ?").bind(tomorrow).all()).results.forEach((r) => { prepDone[r.item] = r.done; });
+  await env.DB.prepare("DELETE FROM prep WHERE date < ?").bind(shiftDate(today, -ORDER_KEEP_DAYS)).run();
   const cakes = cards.filter((c) => c.kind === "cake"), hots = cards.filter((c) => c.kind === "hot");
   const boxes = hots.reduce((n, c) => n + (Number(c.boxes) || 0), 0);
   const deliveries = cards.filter((c) => c.fulfillment === "Delivery").length;
@@ -592,7 +635,7 @@ async function ordersPage(request, env, url) {
       '<h4 class="out">Pickups and deliveries ' + (date === today ? "today" : "") + " &middot; " + esc(dayName(date)) + "</h4>" + status +
       (todays.length ? ordered.map(card).join("") : '<p class="muted">None.</p>') +
       '<h4 class="prep">Prep for ' + (date === today ? "tomorrow\'s" : "next day\'s") + " orders &middot; " + esc(dayName(tomorrow)) + "</h4>" +
-      prepHtml(tomorrows, isHot) + "</section>";
+      prepHtml(tomorrows, isHot, isHot ? null : { k: k, viewDate: date, prepDate: tomorrow, done: prepDone }) + "</section>";
   };
 
   const card = (c) => {
@@ -677,12 +720,15 @@ async function ordersPage(request, env, url) {
     ".b.paid{background:#dcf1e1;color:#1d6b33}.b.done{background:#dde7fa;color:#1f3f8a}.b.unpaid{background:#fbeccb;color:#7a5a10}" +
     ".acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}.acts button{font-size:.85rem;padding:.4rem .8rem}.acts button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}" +
     ".o.fin{opacity:.55}.o.fin:hover{opacity:1}.status{margin:.2rem 0 .5rem;font-size:.95rem}" +
+    "ul.todo{list-style:none;padding:0}ul.todo li{display:flex;gap:.5rem;align-items:center;justify-content:space-between;padding:.45rem 0;border-bottom:1px solid #f0e6cc}" +
+    "ul.todo li:last-child{border-bottom:0}ul.todo li.is-done .what{color:#1d6b33;text-decoration:line-through}.pb{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}" +
+    ".pb button{font-size:.8rem;padding:.3rem .6rem}.pb button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}.prog{font-weight:400;color:#6b5114;font-size:.9rem;margin-left:.4rem}.part{color:#6b5114;font-size:.85rem}" +
     ".msg{padding:.6rem .8rem;border-radius:4px}.msg.ok{background:#e7f4ea}.msg.err{background:#fbe3e3}.small{font-size:.85rem;margin:.25rem 0}" +
     ".rm{margin-top:.4rem}button.link{background:none;color:#a33;padding:0;font-size:.85rem;text-decoration:underline}" +
     "details.add{margin:2rem 0;border:1px solid #dcdfea;border-radius:4px;padding:.75rem 1rem}details.add summary{cursor:pointer;font-weight:600;color:#202b5e}" +
     ".add label{display:block;margin:.7rem 0 .2rem;font-size:.9rem}.add input,.add select,.add textarea{font:inherit;width:100%;box-sizing:border-box;padding:.45rem;border:1px solid #c5c9d8;border-radius:3px}" +
     ".add .row{display:flex;gap:.75rem}.add .row>div{flex:1}.add .chk{display:flex;gap:.5rem;align-items:center;margin-top:.8rem}.add .chk input{width:auto}.add button{margin-top:1rem}" +
-    "@media print{.nav,.pick,.week,.foot,.rm,.acts,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
+    "@media print{.nav,.pick,.week,.foot,.rm,.acts,.pb,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
 }
 
 /* ---------- Helpers ---------- */
