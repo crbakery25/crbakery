@@ -678,16 +678,18 @@ async function ordersPage(request, env, url) {
   /* Count each order once, whether it has a booked time, tamale boxes, saved details, or all three */
   const toks = {};
   const addTok = (rows) => rows.results.forEach((r) => { (toks[r.date] = toks[r.date] || new Set()).add(r.t); });
-  addTok(await env.DB.prepare("SELECT date, token AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0").bind(week[0], week[6]).all());
-  addTok(await env.DB.prepare("SELECT DISTINCT date, token AS t FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked'").bind(week[0], week[6]).all());
-  addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(week[0], week[6]).all());
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0").bind(week[0], shiftDate(week[6], 1)).all());
+  addTok(await env.DB.prepare("SELECT DISTINCT date, token AS t FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked'").bind(week[0], shiftDate(week[6], 1)).all());
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(week[0], shiftDate(week[6], 1)).all());
   const cnt = {};
   Object.keys(toks).forEach((d) => { cnt[d] = toks[d].size; });
+  /* A day is a prep day when the next day has orders */
   const weekHtml = '<div class="week">' + week.map((d) => {
     const label = new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
-    return '<a class="day' + (d === date ? " on" : "") + (cnt[d] ? " has" : "") + '" href="/orders?' + esc(k) + "&date=" + d + '">' + esc(label) +
-      "<b>" + (cnt[d] || 0) + "</b></a>";
-  }).join("") + "</div>";
+    const prepFor = cnt[shiftDate(d, 1)] || 0;
+    return '<a class="day' + (d === date ? " on" : "") + (cnt[d] ? " has" : "") + (prepFor ? " prepday" : "") + '" href="/orders?' + esc(k) + "&date=" + d + '">' + esc(label) +
+      "<b>" + (cnt[d] || 0) + "</b>" + (prepFor ? '<span class="pl">Prep ' + prepFor + "</span>" : "") + "</a>";
+  }).join("") + '</div><p class="legend"><span class="sw sw-o"></span> orders that day &nbsp; <span class="sw sw-p"></span> prep day (orders the next day)</p>';
 
   const body =
     '<p class="nav">' + link(shiftDate(date, -1), "&larr; Previous day") + (date !== today ? " &middot; " + link(today, "Today") : "") +
@@ -709,7 +711,10 @@ async function ordersPage(request, env, url) {
     ".nav a,.foot a{color:#202b5e}.pick{margin:.5rem 0 1rem}.pick input{font:inherit;padding:.4rem}" +
     ".week{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.day{flex:1 1 5.5rem;border:1px solid #dcdfea;border-radius:4px;padding:.4rem .5rem;" +
     "text-decoration:none;color:#555;font-size:.85rem;text-align:center}.day b{display:block;font-size:1.2rem;color:#999}.day.has b{color:#202b5e}" +
-    ".day.on{border-color:#202b5e;background:#f2f4fa}.sum{color:#555}.o{border:1px solid #dcdfea;border-left:4px solid #c9a14a;border-radius:4px;padding:.75rem 1rem;margin:.6rem 0}" +
+    ".day.on{border-color:#202b5e;background:#f2f4fa}.day.prepday{background:#fbeccb;border-color:#c9a14a}.day.prepday.on{box-shadow:0 0 0 2px #202b5e inset}" +
+    ".pl{display:block;font-size:.72rem;font-weight:600;color:#6b5114;margin-top:.1rem}.legend{font-size:.8rem;color:#666;margin:.2rem 0 .6rem}" +
+    ".sw{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;vertical-align:-1px;border:1px solid #dcdfea}.sw-o{background:#fff;border-color:#202b5e}.sw-p{background:#fbeccb;border-color:#c9a14a}" +
+    ".sum{color:#555}.o{border:1px solid #dcdfea;border-left:4px solid #c9a14a;border-radius:4px;padding:.75rem 1rem;margin:.6rem 0}" +
     ".oh{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.t{font-weight:600;min-width:5rem}.tag{font-size:.75rem;padding:.1rem .45rem;border-radius:3px;background:#eef0f6}" +
     ".tag.del{background:#fbeccb}.items{white-space:pre-wrap;font:inherit;margin:.5rem 0;background:#fafafa;padding:.5rem .6rem;border-radius:3px}" +
     ".meta{margin:.25rem 0;font-size:.95rem}.meta a{color:#202b5e}.notes{margin:.25rem 0;font-style:italic}.muted{color:#888}" +
