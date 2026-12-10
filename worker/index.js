@@ -676,14 +676,37 @@ async function ordersPage(request, env, url) {
   const week = [];
   for (let i = 0; i < 7; i++) week.push(shiftDate(today, i));
   /* Count each order once, whether it has a booked time, tamale boxes, saved details, or all three */
+  /* The month shown in the calendar picker (?month=YYYY-MM, else the chosen date's month) */
+  const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month") || "") ? url.searchParams.get("month") : date.slice(0, 7);
+  const monthStart = month + "-01";
+  const monthEnd = shiftDate(shiftDate(monthStart, 32).slice(0, 7) + "-01", -1);
+  const from = monthStart < week[0] ? monthStart : week[0];
+  const to = shiftDate(monthEnd > week[6] ? monthEnd : week[6], 1);
   const toks = {};
   const addTok = (rows) => rows.results.forEach((r) => { (toks[r.date] = toks[r.date] || new Set()).add(r.t); });
-  addTok(await env.DB.prepare("SELECT date, token AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0").bind(week[0], shiftDate(week[6], 1)).all());
-  addTok(await env.DB.prepare("SELECT DISTINCT date, token AS t FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked'").bind(week[0], shiftDate(week[6], 1)).all());
-  addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(week[0], shiftDate(week[6], 1)).all());
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') = 0").bind(from, to).all());
+  addTok(await env.DB.prepare("SELECT DISTINCT date, token AS t FROM hot_boxes WHERE date >= ? AND date <= ? AND status = 'booked'").bind(from, to).all());
+  addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(from, to).all());
   const cnt = {};
   Object.keys(toks).forEach((d) => { cnt[d] = toks[d].size; });
   /* A day is a prep day when the next day has orders */
+  /* Month calendar: same colors as the week view */
+  const shiftMonth = (m, n) => { const d = new Date(m + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const lead = new Date(monthStart + "T12:00:00Z").getUTCDay();
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<span class="c blank"></span>');
+  for (let d = monthStart; d <= monthEnd; d = shiftDate(d, 1)) {
+    const prepFor = cnt[shiftDate(d, 1)] || 0;
+    cells.push('<a class="c' + (cnt[d] ? " has" : "") + (prepFor ? " prepday" : "") + (d === date ? " on" : "") + (d === today ? " today" : "") +
+      '" href="/orders?' + esc(k) + "&date=" + d + '" title="' + (cnt[d] || 0) + " order(s)" + (prepFor ? ", prep for " + prepFor : "") + '">' +
+      Number(d.slice(8)) + (cnt[d] ? "<i>" + cnt[d] + "</i>" : "") + "</a>");
+  }
+  const monthLabel = new Date(monthStart + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
+  const mlink = (m, label) => '<a href="/orders?' + esc(k) + "&date=" + date + "&month=" + m + '#cal">' + label + "</a>";
+  const calHtml = '<details class="cal" id="cal"' + (url.searchParams.get("month") ? " open" : "") + "><summary>&#128197; Pick a date (month calendar)</summary>" +
+    '<div class="mhead">' + mlink(shiftMonth(month, -1), "&larr;") + "<strong>" + esc(monthLabel) + "</strong>" + mlink(shiftMonth(month, 1), "&rarr;") + "</div>" +
+    '<div class="grid">' + ["S", "M", "T", "W", "T", "F", "S"].map((w) => '<span class="wd">' + w + "</span>").join("") + cells.join("") + "</div>" +
+    '<p class="legend"><span class="sw sw-o"></span> number = orders that day &nbsp; <span class="sw sw-p"></span> prep day</p></details>';
   const weekHtml = '<div class="week">' + week.map((d) => {
     const label = new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
     const prepFor = cnt[shiftDate(d, 1)] || 0;
@@ -694,8 +717,7 @@ async function ordersPage(request, env, url) {
   const body =
     '<p class="nav">' + link(shiftDate(date, -1), "&larr; Previous day") + (date !== today ? " &middot; " + link(today, "Today") : "") +
       " &middot; " + link(shiftDate(date, 1), "Next day &rarr;") + "</p>" +
-    '<form method="GET" action="/orders" class="pick"><input type="hidden" name="key" value="' + esc(key) + '">' +
-      '<input type="date" name="date" value="' + date + '"> <button>Go</button></form>' +
+    calHtml +
     weekHtml +
     message +
     "<h2>" + esc(longDate(date)) + (date === today ? " (today)" : "") + "</h2>" +
@@ -711,6 +733,12 @@ async function ordersPage(request, env, url) {
     ".nav a,.foot a{color:#202b5e}.pick{margin:.5rem 0 1rem}.pick input{font:inherit;padding:.4rem}" +
     ".week{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.day{flex:1 1 5.5rem;border:1px solid #dcdfea;border-radius:4px;padding:.4rem .5rem;" +
     "text-decoration:none;color:#555;font-size:.85rem;text-align:center}.day b{display:block;font-size:1.2rem;color:#999}.day.has b{color:#202b5e}" +
+    "details.cal{margin:.6rem 0 1rem;border:1px solid #dcdfea;border-radius:4px;padding:.5rem .75rem}details.cal summary{cursor:pointer;color:#202b5e;font-weight:600}" +
+    ".mhead{display:flex;justify-content:space-between;align-items:center;margin:.6rem 0}.mhead a{text-decoration:none;font-size:1.3rem;padding:0 .6rem;color:#202b5e}" +
+    ".grid{display:grid;grid-template-columns:repeat(7,1fr);gap:.25rem}.wd{text-align:center;font-size:.75rem;color:#888}" +
+    ".c{position:relative;text-align:center;padding:.45rem 0 .55rem;border:1px solid #eceef4;border-radius:4px;text-decoration:none;color:#555;font-size:.9rem}" +
+    ".c.blank{border:0}.c.has{color:#202b5e;font-weight:600;border-color:#202b5e}.c i{position:absolute;right:3px;bottom:1px;font-style:normal;font-size:.62rem;color:#202b5e}" +
+    ".c.prepday{background:#fbeccb;border-color:#c9a14a}.c.on{box-shadow:0 0 0 2px #202b5e inset}.c.today{text-decoration:underline}" +
     ".day.on{border-color:#202b5e;background:#f2f4fa}.day.prepday{background:#fbeccb;border-color:#c9a14a}.day.prepday.on{box-shadow:0 0 0 2px #202b5e inset}" +
     ".pl{display:block;font-size:.72rem;font-weight:600;color:#6b5114;margin-top:.1rem}.legend{font-size:.8rem;color:#666;margin:.2rem 0 .6rem}" +
     ".sw{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;vertical-align:-1px;border:1px solid #dcdfea}.sw-o{background:#fff;border-color:#202b5e}.sw-p{background:#fbeccb;border-color:#c9a14a}" +
@@ -733,7 +761,7 @@ async function ordersPage(request, env, url) {
     "details.add{margin:2rem 0;border:1px solid #dcdfea;border-radius:4px;padding:.75rem 1rem}details.add summary{cursor:pointer;font-weight:600;color:#202b5e}" +
     ".add label{display:block;margin:.7rem 0 .2rem;font-size:.9rem}.add input,.add select,.add textarea{font:inherit;width:100%;box-sizing:border-box;padding:.45rem;border:1px solid #c5c9d8;border-radius:3px}" +
     ".add .row{display:flex;gap:.75rem}.add .row>div{flex:1}.add .chk{display:flex;gap:.5rem;align-items:center;margin-top:.8rem}.add .chk input{width:auto}.add button{margin-top:1rem}" +
-    "@media print{.nav,.pick,.week,.foot,.rm,.acts,.pb,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
+    "@media print{.nav,.pick,.cal,.legend,.week,.foot,.rm,.acts,.pb,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
 }
 
 /* ---------- Helpers ---------- */
