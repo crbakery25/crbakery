@@ -410,6 +410,25 @@ function prepTotals(orders, isHot) {
   return { items: items, fill: fill, tamales: tamales, loose: loose };
 }
 
+/* "Deliveries today": every delivery of the day in time order, with map links and a whole-route link */
+function routeHtml(list, isToday) {
+  if (!list.length) return "";
+  const withAddr = list.filter((c) => c.address);
+  const route = withAddr.length
+    ? '<a class="route" target="_blank" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' +
+      esc(encodeURIComponent(withAddr[withAddr.length - 1].address)) +
+      (withAddr.length > 1 ? "&waypoints=" + esc(encodeURIComponent(withAddr.slice(0, -1).map((c) => c.address).join("|"))) : "") +
+      '">Open the whole route in Google Maps &rarr;</a>' : "";
+  return '<div class="deliv"><p class="dh">&#128666; Deliveries ' + (isToday ? "today" : "this day") + " (" + list.length + ")</p><ol>" +
+    list.map((c) => "<li><strong>" + esc(c.time || "") + "</strong> &middot; " + esc(c.name || "") +
+      (c.kind === "hot" ? ' <span class="k">tamales</span>' : "") +
+      (c.done_at ? ' <span class="b done">&check; Delivered</span>' : "") + "<br>" +
+      (c.address ? '<a target="_blank" href="https://maps.google.com/?q=' + esc(encodeURIComponent(c.address)) + '">' + esc(c.address) + "</a>"
+        : '<span class="muted">Address in the order email</span>') +
+      (c.phone ? ' &middot; <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") + "</li>").join("") +
+    "</ol>" + route + "</div>";
+}
+
 /* prep: how many of each cheesecake/treat are finished for a pickup date */
 async function prepTable(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS prep (date TEXT NOT NULL, item TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (date, item))").run();
@@ -689,6 +708,13 @@ async function ordersPage(request, env, url) {
   addTok(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ?").bind(from, to).all());
   const cnt = {};
   Object.keys(toks).forEach((d) => { cnt[d] = toks[d].size; });
+  /* Deliveries per day: a booked delivery holds extra rows (token-1, ...); saved details say "Delivery" */
+  const dels = {};
+  const addDel = (rows) => rows.results.forEach((r) => { (dels[r.date] = dels[r.date] || new Set()).add(r.t); });
+  addDel(await env.DB.prepare("SELECT DISTINCT date, substr(token, 1, instr(token, '-') - 1) AS t FROM bookings WHERE date >= ? AND date <= ? AND status = 'booked' AND instr(token, '-') > 0").bind(from, to).all());
+  addDel(await env.DB.prepare("SELECT date, token AS t FROM orders WHERE date >= ? AND date <= ? AND fulfillment = 'Delivery'").bind(from, to).all());
+  const delCnt = {};
+  Object.keys(dels).forEach((d) => { delCnt[d] = dels[d].size; });
   /* A day is a prep day when the next day has orders */
   /* Month calendar: same colors as the week view */
   const shiftMonth = (m, n) => { const d = new Date(m + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
@@ -699,20 +725,23 @@ async function ordersPage(request, env, url) {
     const prepFor = cnt[shiftDate(d, 1)] || 0;
     cells.push('<a class="c' + (cnt[d] ? " has" : "") + (prepFor ? " prepday" : "") + (d === date ? " on" : "") + (d === today ? " today" : "") +
       '" href="/orders?' + esc(k) + "&date=" + d + '" title="' + (cnt[d] || 0) + " order(s)" + (prepFor ? ", prep for " + prepFor : "") + '">' +
-      Number(d.slice(8)) + (cnt[d] ? "<i>" + cnt[d] + "</i>" : "") + "</a>");
+      Number(d.slice(8)) + (cnt[d] ? "<i>" + cnt[d] + "</i>" : "") +
+      (delCnt[d] ? '<u class="truck" title="' + delCnt[d] + ' deliver' + (delCnt[d] === 1 ? "y" : "ies") + '">&#128666;</u>' : "") + "</a>");
   }
   const monthLabel = new Date(monthStart + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
   const mlink = (m, label) => '<a href="/orders?' + esc(k) + "&date=" + date + "&month=" + m + '#cal">' + label + "</a>";
   const calHtml = '<details class="cal" id="cal"' + (url.searchParams.get("month") ? " open" : "") + "><summary>&#128197; Pick a date (month calendar)</summary>" +
     '<div class="mhead">' + mlink(shiftMonth(month, -1), "&larr;") + "<strong>" + esc(monthLabel) + "</strong>" + mlink(shiftMonth(month, 1), "&rarr;") + "</div>" +
     '<div class="grid">' + ["S", "M", "T", "W", "T", "F", "S"].map((w) => '<span class="wd">' + w + "</span>").join("") + cells.join("") + "</div>" +
-    '<p class="legend"><span class="sw sw-o"></span> number = orders that day &nbsp; <span class="sw sw-p"></span> prep day</p></details>';
+    '<p class="legend"><span class="sw sw-o"></span> number = orders that day &nbsp; <span class="sw sw-p"></span> prep day &nbsp; &#128666; deliveries</p></details>';
   const weekHtml = '<div class="week">' + week.map((d) => {
     const label = new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
     const prepFor = cnt[shiftDate(d, 1)] || 0;
     return '<a class="day' + (d === date ? " on" : "") + (cnt[d] ? " has" : "") + (prepFor ? " prepday" : "") + '" href="/orders?' + esc(k) + "&date=" + d + '">' + esc(label) +
-      "<b>" + (cnt[d] || 0) + "</b>" + (prepFor ? '<span class="pl">Prep ' + prepFor + "</span>" : "") + "</a>";
-  }).join("") + '</div><p class="legend"><span class="sw sw-o"></span> orders that day &nbsp; <span class="sw sw-p"></span> prep day (orders the next day)</p>';
+      "<b>" + (cnt[d] || 0) + "</b>" +
+      (delCnt[d] ? '<span class="dl">&#128666; ' + delCnt[d] + " deliver" + (delCnt[d] === 1 ? "y" : "ies") + "</span>" : "") +
+      (prepFor ? '<span class="pl">Prep ' + prepFor + "</span>" : "") + "</a>";
+  }).join("") + '</div><p class="legend"><span class="sw sw-o"></span> orders that day &nbsp; <span class="sw sw-p"></span> prep day (orders the next day) &nbsp; &#128666; deliveries</p>';
 
   const body =
     '<p class="nav">' + link(shiftDate(date, -1), "&larr; Previous day") + (date !== today ? " &middot; " + link(today, "Today") : "") +
@@ -724,6 +753,7 @@ async function ordersPage(request, env, url) {
     '<p class="sum">' + cakes.length + " cake order" + (cakes.length === 1 ? "" : "s") +
       (hots.length ? " &middot; " + hots.length + " tamale order" + (hots.length === 1 ? "" : "s") + " (" + boxes + " box" + (boxes === 1 ? "" : "es") + ")" : "") +
       (deliveries ? " &middot; " + deliveries + " deliver" + (deliveries === 1 ? "y" : "ies") : "") + "</p>" +
+    routeHtml(cards.filter((c) => c.fulfillment === "Delivery"), date === today) +
     section("Cheesecakes and treats", cakes, next.filter((c) => c.kind === "cake"), false) +
     section("Hot food (tamales)", hots, next.filter((c) => c.kind === "hot"), true) +
     addForm(k, date, formValues, message) +
@@ -739,6 +769,10 @@ async function ordersPage(request, env, url) {
     ".c{position:relative;text-align:center;padding:.45rem 0 .55rem;border:1px solid #eceef4;border-radius:4px;text-decoration:none;color:#555;font-size:.9rem}" +
     ".c.blank{border:0}.c.has{color:#202b5e;font-weight:600;border-color:#202b5e}.c i{position:absolute;right:3px;bottom:1px;font-style:normal;font-size:.62rem;color:#202b5e}" +
     ".c.prepday{background:#fbeccb;border-color:#c9a14a}.c.on{box-shadow:0 0 0 2px #202b5e inset}.c.today{text-decoration:underline}" +
+    ".c .truck{position:absolute;left:2px;top:0;font-size:.7rem;text-decoration:none}.dl{display:block;font-size:.72rem;font-weight:600;color:#1f3f8a;margin-top:.1rem}" +
+    ".deliv{border:1px solid #9fb6e6;background:#f1f5fd;border-radius:4px;padding:.6rem .9rem;margin:.8rem 0}.dh{margin:0 0 .3rem;font-weight:600;color:#1f3f8a}" +
+    ".deliv ol{margin:.2rem 0;padding-left:1.3rem}.deliv li{margin:.35rem 0;font-size:.95rem}.deliv a{color:#202b5e}.k{font-size:.72rem;background:#fbeccb;padding:0 .3rem;border-radius:3px}" +
+    ".route{display:inline-block;margin-top:.3rem;font-weight:600}" +
     ".day.on{border-color:#202b5e;background:#f2f4fa}.day.prepday{background:#fbeccb;border-color:#c9a14a}.day.prepday.on{box-shadow:0 0 0 2px #202b5e inset}" +
     ".pl{display:block;font-size:.72rem;font-weight:600;color:#6b5114;margin-top:.1rem}.legend{font-size:.8rem;color:#666;margin:.2rem 0 .6rem}" +
     ".sw{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;vertical-align:-1px;border:1px solid #dcdfea}.sw-o{background:#fff;border-color:#202b5e}.sw-p{background:#fbeccb;border-color:#c9a14a}" +
