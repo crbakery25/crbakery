@@ -335,7 +335,9 @@ async function ordersTable(env) {
   ).run();
   /* Tables made before "manual" existed get the column once */
   const cols = await env.DB.prepare("PRAGMA table_info(orders)").all();
-  if (!cols.results.some((c) => c.name === "manual")) await env.DB.prepare("ALTER TABLE orders ADD COLUMN manual INTEGER").run();
+  for (const col of ["manual", "paid_at", "done_at"]) {
+    if (!cols.results.some((c) => c.name === col)) await env.DB.prepare("ALTER TABLE orders ADD COLUMN " + col + " INTEGER").run();
+  }
 }
 
 async function saveOrder(env, token, kind, o) {
@@ -508,6 +510,10 @@ function labelMinutes(label) {
   return ((Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]);
 }
 
+/* 1796840000000 -> "2:15 PM" (Pacific) */
+function clock(ms) {
+  return new Date(Number(ms)).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
+}
 function pacificToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -536,6 +542,20 @@ async function ordersPage(request, env, url) {
   if (request.method === "POST") {
     const form = await request.formData();
     const action = String(form.get("action") || "");
+    if (action === "status") {
+      /* Mark paid / picked up (delivered), or undo. Orders saved before details were kept get a small row. */
+      const t = String(form.get("token") || ""), field = form.get("field") === "paid" ? "paid_at" : "done_at";
+      const on = form.get("value") === "on" ? Date.now() : null;
+      if (validToken(t)) {
+        const r = await env.DB.prepare("UPDATE orders SET " + field + " = ? WHERE token = ?").bind(on, t).run();
+        if (!r.meta.changes) {
+          const g = (n, m) => String(form.get(n) || "").slice(0, m);
+          await env.DB.prepare("INSERT OR IGNORE INTO orders (token, kind, date, time, sort, fulfillment, name, created_at, " + field + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(t, g("kind", 5) === "hot" ? "hot" : "cake", date, g("time", 20), labelMinutes(g("time", 20)), g("fulfillment", 20) || "Pickup", g("name", 100), Date.now(), on).run();
+        }
+      }
+      return Response.redirect(url.origin + "/orders?" + k + "&date=" + date + "#o-" + t.slice(0, 12), 303);
+    }
     if (action === "remove") {
       const t = String(form.get("token") || "");
       if (validToken(t)) {
@@ -559,12 +579,21 @@ async function ordersPage(request, env, url) {
   const deliveries = cards.filter((c) => c.fulfillment === "Delivery").length;
   const dayName = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
   /* One section per kind of food: what goes out on the chosen day, then what to prep for the next day */
-  const section = (title, todays, tomorrows, isHot) =>
-    '<section class="kind"><h3>' + esc(title) + "</h3>" +
-      '<h4 class="out">Pickups and deliveries ' + (date === today ? "today" : "") + " &middot; " + esc(dayName(date)) + "</h4>" +
-      (todays.length ? todays.map(card).join("") : '<p class="muted">None.</p>') +
+  const money = (t) => Number(String(t || "").replace(/[^0-9.]/g, "")) || 0;
+  const section = (title, todays, tomorrows, isHot) => {
+    const fin = (c) => !!(c.paid_at && c.done_at);
+    const ordered = todays.filter((c) => !fin(c)).concat(todays.filter(fin));
+    const done = todays.filter((c) => c.done_at).length;
+    const owed = todays.filter((c) => !c.paid_at).reduce((n, c) => n + money(c.total), 0);
+    const unknown = todays.filter((c) => !c.paid_at && !money(c.total)).length;
+    const status = todays.length ? '<p class="status">' + done + " of " + todays.length + " picked up or delivered &middot; " +
+      (owed || unknown ? "<strong>$" + (Math.round(owed * 100) / 100) + "</strong> still unpaid" + (unknown ? " (+" + unknown + " without a total)" : "") : "all paid") + "</p>" : "";
+    return '<section class="kind"><h3>' + esc(title) + "</h3>" +
+      '<h4 class="out">Pickups and deliveries ' + (date === today ? "today" : "") + " &middot; " + esc(dayName(date)) + "</h4>" + status +
+      (todays.length ? ordered.map(card).join("") : '<p class="muted">None.</p>') +
       '<h4 class="prep">Prep for ' + (date === today ? "tomorrow\'s" : "next day\'s") + " orders &middot; " + esc(dayName(tomorrow)) + "</h4>" +
       prepHtml(tomorrows, isHot) + "</section>";
+  };
 
   const card = (c) => {
     const lines = [];
@@ -574,13 +603,27 @@ async function ordersPage(request, env, url) {
     if (c.payment) lines.push("Payment: " + esc(c.payment) + (c.total ? " &middot; Total " + esc(c.total) : ""));
     else if (c.total) lines.push("Total: " + esc(c.total));
     if (c.boxes && c.kind === "hot") lines.push("Boxes: " + esc(c.boxes));
-    return '<div class="o"><div class="oh"><span class="t">' + esc(c.time || "") + '</span>' +
-      '<span class="tag ' + (c.fulfillment === "Delivery" ? "del" : "pick") + '">' + esc(c.fulfillment || "Pickup") + "</span>" +
-      "<strong>" + esc(c.name || "") + "</strong></div>" +
-      (c.items ? '<pre class="items">' + esc(c.items) + "</pre>" : (c.created_at ? "" : '<p class="muted">Placed before order details were saved: see the order email.</p>')) +
+    const isDel = c.fulfillment === "Delivery", doneWord = isDel ? "Delivered" : "Picked up";
+    const badges = (c.paid_at ? '<span class="b paid">&check; Paid ' + esc(clock(c.paid_at)) + "</span>" : "") +
+      (c.done_at ? '<span class="b done">&check; ' + doneWord + " " + esc(clock(c.done_at)) + "</span>" : "") +
+      (c.done_at && !c.paid_at ? '<span class="b unpaid">Unpaid</span>' : "");
+    const btn = (field, isOn, label, undo) =>
+      '<form method="POST" action="/orders?' + esc(k) + "&date=" + date + '">' +
+      '<input type="hidden" name="action" value="status"><input type="hidden" name="token" value="' + esc(c.token) + '">' +
+      '<input type="hidden" name="field" value="' + field + '"><input type="hidden" name="value" value="' + (isOn ? "off" : "on") + '">' +
+      '<input type="hidden" name="kind" value="' + esc(c.kind || "cake") + '"><input type="hidden" name="time" value="' + esc(c.time || "") + '">' +
+      '<input type="hidden" name="fulfillment" value="' + esc(c.fulfillment || "Pickup") + '"><input type="hidden" name="name" value="' + esc(c.name || "") + '">' +
+      '<button class="' + (isOn ? "undo" : "mark") + '">' + (isOn ? undo : label) + "</button></form>";
+    const finished = c.paid_at && c.done_at;
+    return '<div class="o' + (finished ? " fin" : "") + '" id="o-' + esc(String(c.token).slice(0, 12)) + '"><div class="oh"><span class="t">' + esc(c.time || "") + '</span>' +
+      '<span class="tag ' + (isDel ? "del" : "pick") + '">' + esc(c.fulfillment || "Pickup") + "</span>" +
+      "<strong>" + esc(c.name || "") + '</strong><span class="badges">' + badges + "</span></div>" +
+      (c.items ? '<pre class="items">' + esc(c.items) + "</pre>" : (c.manual ? "" : '<p class="muted">Placed before order details were saved: see the order email.</p>')) +
       (lines.length ? '<p class="meta">' + lines.join("<br>") + "</p>" : "") +
       (c.notes ? '<p class="notes">Notes: ' + esc(c.notes) + "</p>" : "") +
       (c.manual ? '<p class="muted small">Added by hand</p>' : "") +
+      '<div class="acts">' + btn("paid", !!c.paid_at, "Mark paid", "Undo paid") +
+        btn("done", !!c.done_at, "Mark " + doneWord.toLowerCase(), "Undo " + doneWord.toLowerCase()) + "</div>" +
       '<form method="POST" action="/orders?' + esc(k) + "&date=" + date + '" class="rm" onsubmit="return confirm(\'Remove this order? Its time will open up for other customers.\')">' +
       '<input type="hidden" name="action" value="remove"><input type="hidden" name="token" value="' + esc(c.token) + '">' +
       '<button class="link">Remove order</button></form></div>';
@@ -624,18 +667,22 @@ async function ordersPage(request, env, url) {
     ".week{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.day{flex:1 1 5.5rem;border:1px solid #dcdfea;border-radius:4px;padding:.4rem .5rem;" +
     "text-decoration:none;color:#555;font-size:.85rem;text-align:center}.day b{display:block;font-size:1.2rem;color:#999}.day.has b{color:#202b5e}" +
     ".day.on{border-color:#202b5e;background:#f2f4fa}.sum{color:#555}.o{border:1px solid #dcdfea;border-left:4px solid #c9a14a;border-radius:4px;padding:.75rem 1rem;margin:.6rem 0}" +
-    ".oh{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap}.t{font-weight:600;min-width:5rem}.tag{font-size:.75rem;padding:.1rem .45rem;border-radius:3px;background:#eef0f6}" +
+    ".oh{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.t{font-weight:600;min-width:5rem}.tag{font-size:.75rem;padding:.1rem .45rem;border-radius:3px;background:#eef0f6}" +
     ".tag.del{background:#fbeccb}.items{white-space:pre-wrap;font:inherit;margin:.5rem 0;background:#fafafa;padding:.5rem .6rem;border-radius:3px}" +
     ".meta{margin:.25rem 0;font-size:.95rem}.meta a{color:#202b5e}.notes{margin:.25rem 0;font-style:italic}.muted{color:#888}" +
     ".kind{margin-top:1.5rem;padding-top:.5rem;border-top:2px solid #202b5e}h4{margin:1.1rem 0 .4rem;font-size:1rem;padding:.35rem .6rem;border-radius:3px}" +
     "h4.out{background:#eef0f6;color:#202b5e}h4.prep{background:#fbeccb;color:#6b5114}.prep-box{border:1px dashed #c9a14a;border-radius:4px;padding:.5rem .9rem;margin:.5rem 0}" +
     ".prep-head{margin:.2rem 0;font-weight:600}.prep-box ul{margin:.3rem 0;padding-left:1.2rem}.prep-list{font-size:.9rem;color:#555}" +
+    ".oh .badges{margin-left:auto;display:flex;gap:.3rem;flex-wrap:wrap;justify-content:flex-end}.b{font-size:.75rem;padding:.15rem .45rem;border-radius:3px;font-weight:600;white-space:nowrap}" +
+    ".b.paid{background:#dcf1e1;color:#1d6b33}.b.done{background:#dde7fa;color:#1f3f8a}.b.unpaid{background:#fbeccb;color:#7a5a10}" +
+    ".acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}.acts button{font-size:.85rem;padding:.4rem .8rem}.acts button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}" +
+    ".o.fin{opacity:.55}.o.fin:hover{opacity:1}.status{margin:.2rem 0 .5rem;font-size:.95rem}" +
     ".msg{padding:.6rem .8rem;border-radius:4px}.msg.ok{background:#e7f4ea}.msg.err{background:#fbe3e3}.small{font-size:.85rem;margin:.25rem 0}" +
     ".rm{margin-top:.4rem}button.link{background:none;color:#a33;padding:0;font-size:.85rem;text-decoration:underline}" +
     "details.add{margin:2rem 0;border:1px solid #dcdfea;border-radius:4px;padding:.75rem 1rem}details.add summary{cursor:pointer;font-weight:600;color:#202b5e}" +
     ".add label{display:block;margin:.7rem 0 .2rem;font-size:.9rem}.add input,.add select,.add textarea{font:inherit;width:100%;box-sizing:border-box;padding:.45rem;border:1px solid #c5c9d8;border-radius:3px}" +
     ".add .row{display:flex;gap:.75rem}.add .row>div{flex:1}.add .chk{display:flex;gap:.5rem;align-items:center;margin-top:.8rem}.add .chk input{width:auto}.add button{margin-top:1rem}" +
-    "@media print{.nav,.pick,.week,.foot,.rm,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
+    "@media print{.nav,.pick,.week,.foot,.rm,.acts,details.add,.msg{display:none}.o{break-inside:avoid}}</style>" + body);
 }
 
 /* ---------- Helpers ---------- */
