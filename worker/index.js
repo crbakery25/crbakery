@@ -346,8 +346,8 @@ function smsLink(c) {
   let msg = "Hi " + first + "! Your CR Bakery order is confirmed" + (items ? ": " + items : "") + ". " +
     (isDel ? "Delivery " + day + (c.time ? " at " + c.time : "") + (c.address ? " to " + c.address : "") + "."
       : "Pickup " + day + (c.time ? " at " + c.time : "") + " at " + PICKUP_ADDRESS + ".");
-  if (c.payment === "Cash") msg += c.total ? " Total " + c.total + ", cash at " + (isDel ? "delivery" : "pickup") + "." : " Payment: cash at " + (isDel ? "delivery" : "pickup") + ".";
-  else if (c.payment === "Paid") msg += c.total ? " Total " + c.total + " (paid)." : "";
+  if (c.paid_at || c.payment === "Paid") msg += c.total ? " Total " + c.total + " (paid)." : " Your order is paid.";
+  else if (c.payment === "Cash") msg += c.total ? " Total " + c.total + ", cash at " + (isDel ? "delivery" : "pickup") + "." : " Payment: cash at " + (isDel ? "delivery" : "pickup") + ".";
   else msg += (c.total ? " Total " + c.total + "." : "") + " Pay with Venmo: " + VENMO_URL;
   msg += " Thank you! - Cesar, CR Bakery";
   return "sms:+" + digits + "?&body=" + encodeURIComponent(msg);
