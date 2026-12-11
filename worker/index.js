@@ -327,6 +327,31 @@ async function admin(request, env, url) {
    The site sends each order's details along when it confirms the booking. They are kept in their
    own table, orders, for ORDER_KEEP_DAYS so past days can still be looked up. */
 const ORDER_KEEP_DAYS = 60;
+/* Used in the text-message confirmation */
+const PICKUP_ADDRESS = "4321 Woodmoss Ct, Sacramento, CA 95826";
+const VENMO_URL = "https://venmo.com/code?user_id=3268553142697984963&created=1789952430";
+
+/* "Text confirmation": opens the phone's Messages app to the customer with a ready-made message.
+   sms:NUMBER?&body= works on both iPhone and Android. */
+function smsLink(c) {
+  let digits = String(c.phone || "").replace(/\D/g, "");
+  if (digits.length === 10) digits = "1" + digits;
+  if (digits.length < 11) return "";
+  const first = String(c.name || "").trim().split(/\s+/)[0] || "there";
+  const items = String(c.items || "").split("\n").map((l) => l.trim())
+    .filter((l) => l && !/^delivery\b/i.test(l))
+    .map((l) => l.replace(/\s+\(\$[^)]*\)$/, "")).join(", ");
+  const day = new Date(c.date + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+  const isDel = c.fulfillment === "Delivery";
+  let msg = "Hi " + first + "! Your CR Bakery order is confirmed" + (items ? ": " + items : "") + ". " +
+    (isDel ? "Delivery " + day + (c.time ? " at " + c.time : "") + (c.address ? " to " + c.address : "") + "."
+      : "Pickup " + day + (c.time ? " at " + c.time : "") + " at " + PICKUP_ADDRESS + ".");
+  if (c.payment === "Cash") msg += c.total ? " Total " + c.total + ", cash at " + (isDel ? "delivery" : "pickup") + "." : " Payment: cash at " + (isDel ? "delivery" : "pickup") + ".";
+  else if (c.payment === "Paid") msg += c.total ? " Total " + c.total + " (paid)." : "";
+  else msg += (c.total ? " Total " + c.total + "." : "") + " Pay with Venmo: " + VENMO_URL;
+  msg += " Thank you! - Cesar, CR Bakery";
+  return "sms:+" + digits + "?&body=" + encodeURIComponent(msg);
+}
 
 async function ordersTable(env) {
   await env.DB.prepare(
@@ -684,7 +709,8 @@ async function ordersPage(request, env, url) {
       (lines.length ? '<p class="meta">' + lines.join("<br>") + "</p>" : "") +
       (c.notes ? '<p class="notes">Notes: ' + esc(c.notes) + "</p>" : "") +
       (c.manual ? '<p class="muted small">Added by hand</p>' : "") +
-      '<div class="acts">' + btn("paid", !!c.paid_at, "Mark paid", "Undo paid") +
+      '<div class="acts">' + (smsLink(c) ? '<a class="txt" href="' + esc(smsLink(c)) + '">&#128172; Text confirmation</a>' : "") +
+        btn("paid", !!c.paid_at, "Mark paid", "Undo paid") +
         btn("done", !!c.done_at, "Mark " + doneWord.toLowerCase(), "Undo " + doneWord.toLowerCase()) + "</div>" +
       '<form method="POST" action="/orders?' + esc(k) + "&date=" + date + '" class="rm" onsubmit="return confirm(\'Remove this order? Its time will open up for other customers.\')">' +
       '<input type="hidden" name="action" value="remove"><input type="hidden" name="token" value="' + esc(c.token) + '">' +
@@ -785,7 +811,7 @@ async function ordersPage(request, env, url) {
     ".prep-head{margin:.2rem 0;font-weight:600}.prep-box ul{margin:.3rem 0;padding-left:1.2rem}.prep-list{font-size:.9rem;color:#555}" +
     ".oh .badges{margin-left:auto;display:flex;gap:.3rem;flex-wrap:wrap;justify-content:flex-end}.b{font-size:.75rem;padding:.15rem .45rem;border-radius:3px;font-weight:600;white-space:nowrap}" +
     ".b.paid{background:#dcf1e1;color:#1d6b33}.b.done{background:#dde7fa;color:#1f3f8a}.b.unpaid{background:#fbeccb;color:#7a5a10}" +
-    ".acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}.acts button{font-size:.85rem;padding:.4rem .8rem}.acts button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}" +
+    ".acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;align-items:center}.acts a.txt{font-size:.85rem;padding:.4rem .8rem;border-radius:4px;background:#1d6b33;color:#fff;text-decoration:none;font-weight:600}.acts button{font-size:.85rem;padding:.4rem .8rem}.acts button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}" +
     ".o.fin{opacity:.55}.o.fin:hover{opacity:1}.status{margin:.2rem 0 .5rem;font-size:.95rem}" +
     "ul.todo{list-style:none;padding:0}ul.todo li{display:flex;gap:.5rem;align-items:center;justify-content:space-between;padding:.45rem 0;border-bottom:1px solid #f0e6cc}" +
     "ul.todo li:last-child{border-bottom:0}ul.todo li.is-done .what{color:#1d6b33;text-decoration:line-through}.pb{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}" +
