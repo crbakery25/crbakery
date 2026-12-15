@@ -581,8 +581,9 @@
 
     var sent = new Date(o.sentAt || Date.now());
     var spamTip = '<aside class="spam-tip no-print" role="note"><span class="spam-tip-icon" aria-hidden="true">\u2709\uFE0E</span>' +
-      "<p><strong>Watch for our confirmation email.</strong> CR Bakery will email " + (o.email ? "<strong>" + esc(o.email) + "</strong>" : "you") +
-      " to confirm your order. If you don't see it soon, please check your <strong>spam or junk folder</strong> and mark it as \u201cNot spam\u201d so you don't miss future updates.</p></aside>";
+      "<p><strong>Watch for your confirmation.</strong> CR Bakery will text " + (o.phone ? "<strong>" + esc(String(o.phone).replace(/^\D*1?\D*(\d{3})\D*(\d{3})\D*(\d{4})\D*$/, "($1) $2-$3")) + "</strong>" : "you") +
+      " or email " + (o.email ? "<strong>" + esc(o.email) + "</strong>" : "you") +
+      " to confirm your order. If you don't see an email soon, please check your <strong>spam or junk folder</strong> and mark it as \u201cNot spam\u201d so you don't miss future updates.</p></aside>";
     root.innerHTML = spamTip +
       '<div class="print-only print-title"><p class="print-brand">CR Bakery</p>' +
         "<p>Order sent " + esc(sent.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })) + "</p></div>" +
@@ -1463,7 +1464,7 @@
             form.reset();
             $all("[data-qty]", host).forEach(function (i) { i.value = 0; });
             applyFulfillment();
-            say("Thanks, " + data.name + ". Your order was sent and CR Bakery will follow up by email.", "ok");
+            say("Thanks, " + data.name + ". Your order was sent and CR Bakery will text or email you to confirm it.", "ok");
           });
         }).catch(function () {
           // If the in-page send is blocked, send it as a regular form post instead.
