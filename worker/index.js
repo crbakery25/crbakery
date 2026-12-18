@@ -28,6 +28,19 @@ const DELIVERY_AFTER_MIN = 60;
    is one box. The count lives in its own table, hot_boxes, which this service creates by itself. */
 const HOT_BOX_LIMIT = 30;
 
+/* Daily cheesecake limits: on these dates, no more orders once this many cheesecakes are booked.
+   Add a date to set a limit; remove it to lift the limit. */
+const CAKE_LIMITS = {
+  "2026-12-24": 10,
+  "2026-12-25": 10
+};
+/* Names of the cheesecakes on the menu, used to count cakes in orders saved before the site sent a
+   cake count (a 6-inch round is listed as "Name (6-inch)"). */
+const CAKE_NAMES = new Set(["Pomegranate Cheesecake", "Pumpkin Cheesecake", "Blueberry Crumble", "Apple Crumble", "Fresh Strawberry",
+  "Berry Bliss", "Triple Berry", "Raspberry", "Peach", "Classic Blueberry", "Zesty Lemon", "Classic Cheesecake",
+  "Blueberry & Apple Crumble", "Lemon & Blueberry Crumble", "Lemon & Apple Crumble", "Classic Blueberry & Strawberry",
+  "Strawberry & Triple Berry", "Classic Blueberry & Triple Berry", "Classic Blueberry & Lemon"]);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -59,7 +72,37 @@ async function getSlots(url, env, cors) {
   if (!validDate(date)) return json({ error: "Bad date" }, 400, cors);
   await cleanup(env);
   const rows = await env.DB.prepare("SELECT time FROM bookings WHERE date = ?").bind(date).all();
-  return json({ taken: rows.results.map((r) => r.time) }, 200, cors);
+  const limit = CAKE_LIMITS[date];
+  const out = { taken: rows.results.map((r) => r.time) };
+  if (limit) { out.cakeLimit = limit; out.cakesLeft = Math.max(0, limit - await cakesUsed(env, date)); }
+  return json(out, 200, cors);
+}
+
+/* The bookings table gets a "cakes" column (how many cheesecakes the order has) the first time it's needed */
+async function cakeColumn(env) {
+  const cols = await env.DB.prepare("PRAGMA table_info(bookings)").all();
+  if (!cols.results.some((c) => c.name === "cakes")) await env.DB.prepare("ALTER TABLE bookings ADD COLUMN cakes INTEGER").run();
+}
+
+/* Counts the cheesecakes in an order's saved item lines, e.g. "2 x Triple Berry ($55 each)" */
+function cakesInItems(items) {
+  let n = 0;
+  String(items || "").split("\n").forEach((line) => {
+    const m = /^(\d+)\s*x\s+(.+?)(?:\s+\(\$[^)]*\))?$/.exec(line.trim());
+    if (m && CAKE_NAMES.has(m[2].replace(/\s*\([^)]*\)$/, "").trim())) n += Number(m[1]);
+  });
+  return n;
+}
+
+/* Cheesecakes already booked (or being booked right now) for a date */
+async function cakesUsed(env, date) {
+  await cakeColumn(env);
+  await ordersTable(env);
+  const rows = await env.DB.prepare(
+    "SELECT b.cakes AS cakes, o.items AS items FROM bookings b LEFT JOIN orders o ON o.token = b.token WHERE b.date = ? AND instr(b.token, '-') = 0"
+  ).bind(date).all();
+  /* Older orders: count from their saved items; an order with no saved items counts as 1 cheesecake */
+  return rows.results.reduce((n, r) => n + (r.cakes != null ? Number(r.cakes) : r.items ? cakesInItems(r.items) : 1), 0);
 }
 
 async function reserve(request, env, cors, url) {
@@ -93,10 +136,18 @@ async function reserve(request, env, cors, url) {
     "SELECT COUNT(*) AS n FROM bookings WHERE date = ? AND (CAST(substr(time, 1, 2) AS INTEGER) * 60 + CAST(substr(time, 4, 2) AS INTEGER)) BETWEEN ? AND ?"
   ).bind(date, span[0], span[1]).first();
   if (clash && clash.n > 0) return json({ error: "That time is taken" }, 409, cors);
-  const insert = "INSERT INTO bookings (date, time, name, status, token, ip, created_at, expires_at) VALUES (?, ?, ?, 'hold', ?, ?, ?, ?)";
+  /* Daily cheesecake limit */
+  const cakes = Math.max(0, Math.min(500, parseInt(body.cakes, 10) || 0));
+  const limit = CAKE_LIMITS[date];
+  if (limit && cakes > 0) {
+    const left = Math.max(0, limit - await cakesUsed(env, date));
+    if (cakes > left) return json({ error: "Not enough cheesecakes left", reason: "cake_limit", left: left }, 409, cors);
+  }
+  await cakeColumn(env);
+  const insert = "INSERT INTO bookings (date, time, name, status, token, ip, created_at, expires_at, cakes) VALUES (?, ?, ?, 'hold', ?, ?, ?, ?, ?)";
   let extra = 0;
   const statements = times.map((t) => env.DB.prepare(insert)
-    .bind(date, t, name, t === time ? token : token + "-" + (++extra), ip, now, now + HOLD_MINUTES * 60000));
+    .bind(date, t, name, t === time ? token : token + "-" + (++extra), ip, now, now + HOLD_MINUTES * 60000, t === time ? cakes : null));
   try {
     await env.DB.batch(statements);
   } catch (err) {
@@ -518,6 +569,7 @@ function addForm(k, date, v, message) {
     '<label>Items (one per line)</label><textarea name="items" rows="4" required placeholder="1 x Pomegranate Cheesecake&#10;1 dozen Pork Tamales">' + val("items") + "</textarea>" +
     '<div class="row"><div><label>Total</label><input name="total" placeholder="$50" value="' + val("total") + '"></div>' +
       '<div><label>Payment</label><select name="payment"><option' + sel("payment", "Venmo", "Venmo") + ">Venmo</option><option" + sel("payment", "Cash") + ">Cash</option><option" + sel("payment", "Paid") + ">Paid</option></select></div>" +
+      '<div><label>Cheesecakes</label><input name="cakes" type="number" min="0" max="99" value="' + val("cakes") + '" placeholder="cakes only"></div>' +
       '<div><label>Tamale boxes</label><input name="boxes" type="number" min="0" max="' + HOT_BOX_LIMIT + '" value="' + val("boxes") + '" placeholder="tamales only"></div></div>' +
     '<label>Notes</label><input name="notes" value="' + val("notes") + '">' +
     '<label class="chk"><input type="checkbox" name="block" value="1"' + (v.date && !v.block ? "" : " checked") + "> Block this time on the website (tamales: count the boxes toward the daily limit)</label>" +
@@ -530,13 +582,19 @@ async function addManualOrder(env, form) {
   const g = (n, max) => String(form.get(n) || "").trim().slice(0, max);
   const v = { kind: g("kind", 10) === "hot" ? "hot" : "cake", fulfillment: g("fulfillment", 20) === "Delivery" ? "Delivery" : "Pickup",
     date: g("date", 10), time: g("time", 20), name: g("name", 100), phone: g("phone", 40), email: g("email", 120), address: g("address", 300),
-    items: g("items", 3000), total: g("total", 20), payment: g("payment", 40), notes: g("notes", 1000), boxes: g("boxes", 3), block: !!form.get("block") };
+    items: g("items", 3000), total: g("total", 20), payment: g("payment", 40), notes: g("notes", 1000), boxes: g("boxes", 3), cakes: g("cakes", 3), block: !!form.get("block") };
   if (!validDate(v.date) || !v.name || !v.items) return { ok: false, error: "Please fill in the date, name and items.", values: v };
   const mins = labelMinutes(v.time);
   if (mins === 9999) return { ok: false, error: "Please choose a time.", values: v };
   if (v.total && !v.total.startsWith("$")) v.total = "$" + v.total;
   const token = randomToken();
   const now = Date.now();
+  const cakeCount = v.cakes === "" ? cakesInItems(v.items) : Math.max(0, parseInt(v.cakes, 10) || 0);
+  if (v.block && v.kind === "cake" && CAKE_LIMITS[v.date] && cakeCount > 0) {
+    const left = Math.max(0, CAKE_LIMITS[v.date] - await cakesUsed(env, v.date));
+    if (cakeCount > left) return { ok: false, values: v, error: "Only " + left + " cheesecake" + (left === 1 ? " is" : "s are") + " left that day (limit " +
+      CAKE_LIMITS[v.date] + "). Lower the number, or untick \"Block\" to save it anyway." };
+  }
   if (v.block && v.kind === "cake") {
     const t24 = fromMin(mins);
     const times = v.fulfillment === "Delivery" ? deliveryWindow(t24) : [t24];
@@ -547,9 +605,10 @@ async function addManualOrder(env, form) {
     if (clash) return { ok: false, values: v, error: "That time is already taken by " + clash.name + "'s order" + (v.fulfillment === "Delivery" ? " (a delivery needs 1 hour free on each side)" : "") +
       ". Choose another time, or untick \"Block this time\" to save it anyway." };
     let extra = 0;
+    await cakeColumn(env);
     await env.DB.batch(times.map((t) => env.DB.prepare(
-      "INSERT INTO bookings (date, time, name, status, token, ip, created_at, expires_at) VALUES (?, ?, ?, 'booked', ?, 'manual', ?, NULL)"
-    ).bind(v.date, t, v.name, t === t24 ? token : token + "-" + (++extra), now)));
+      "INSERT INTO bookings (date, time, name, status, token, ip, created_at, expires_at, cakes) VALUES (?, ?, ?, 'booked', ?, 'manual', ?, NULL, ?)"
+    ).bind(v.date, t, v.name, t === t24 ? token : token + "-" + (++extra), now, t === t24 ? cakeCount : null)));
   }
   const boxes = Math.max(0, Math.min(HOT_BOX_LIMIT, parseInt(v.boxes, 10) || 0));
   if (v.block && v.kind === "hot" && boxes > 0) {
@@ -779,6 +838,8 @@ async function ordersPage(request, env, url) {
     '<p class="sum">' + cakes.length + " cake order" + (cakes.length === 1 ? "" : "s") +
       (hots.length ? " &middot; " + hots.length + " tamale order" + (hots.length === 1 ? "" : "s") + " (" + boxes + " box" + (boxes === 1 ? "" : "es") + ")" : "") +
       (deliveries ? " &middot; " + deliveries + " deliver" + (deliveries === 1 ? "y" : "ies") : "") + "</p>" +
+    (CAKE_LIMITS[date] ? '<p class="cap">Cheesecake limit: <strong>' + (await cakesUsed(env, date)) + " of " + CAKE_LIMITS[date] + "</strong> booked" +
+      ((await cakesUsed(env, date)) >= CAKE_LIMITS[date] ? " &middot; <strong>Full</strong>, no more cheesecake orders" : "") + "</p>" : "") +
     routeHtml(cards.filter((c) => c.fulfillment === "Delivery"), date === today) +
     section("Cheesecakes and treats", cakes, next.filter((c) => c.kind === "cake"), false) +
     section("Hot food (tamales)", hots, next.filter((c) => c.kind === "hot"), true) +
@@ -816,6 +877,7 @@ async function ordersPage(request, env, url) {
     "ul.todo{list-style:none;padding:0}ul.todo li{display:flex;gap:.5rem;align-items:center;justify-content:space-between;padding:.45rem 0;border-bottom:1px solid #f0e6cc}" +
     "ul.todo li:last-child{border-bottom:0}ul.todo li.is-done .what{color:#1d6b33;text-decoration:line-through}.pb{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}" +
     ".pb button{font-size:.8rem;padding:.3rem .6rem}.pb button.undo{background:#fff;color:#202b5e;border:1px solid #202b5e}.prog{font-weight:400;color:#6b5114;font-size:.9rem;margin-left:.4rem}.part{color:#6b5114;font-size:.85rem}" +
+    ".cap{background:#f6efe0;border-left:4px solid #c9a14a;padding:.4rem .7rem;border-radius:3px}" +
     ".msg{padding:.6rem .8rem;border-radius:4px}.msg.ok{background:#e7f4ea}.msg.err{background:#fbe3e3}.small{font-size:.85rem;margin:.25rem 0}" +
     ".rm{margin-top:.4rem}button.link{background:none;color:#a33;padding:0;font-size:.85rem;text-decoration:underline}" +
     "details.add{margin:2rem 0;border:1px solid #dcdfea;border-radius:4px;padding:.75rem 1rem}details.add summary{cursor:pointer;font-weight:600;color:#202b5e}" +

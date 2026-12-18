@@ -1065,13 +1065,16 @@
     host.innerHTML = activeSections().map(function (s) {
       /* An item with sizes becomes one order line per size, e.g. "Pumpkin Cookies, Half dozen" */
       var rows = [];
+      /* Cheesecakes count toward a day's cheesecake limit (cookies, breads and toppings don't) */
+      var cakeSection = ["signature", "six-inch", "half-and-half"].indexOf(s.id) !== -1;
       s.items.forEach(function (it) {
+        var isCake = cakeSection || /cheesecake/i.test(it.name);
         if (it.sizes) {
           it.sizes.forEach(function (z) { rows.push({ id: z.id, name: it.name + ", " + z.label, price: z.price, parent: it.id, allergy: it.allergy, allergyShort: it.allergyShort }); });
         } else if (it.sizeLabel) {
-          rows.push({ id: it.id, name: it.name + " (" + it.sizeLabel + ")", price: it.price, allergy: it.allergy, allergyShort: it.allergyShort });
+          rows.push({ id: it.id, name: it.name + " (" + it.sizeLabel + ")", price: it.price, allergy: it.allergy, allergyShort: it.allergyShort, cake: isCake });
         } else {
-          rows.push(it);
+          rows.push(isCake ? Object.assign({}, it, { cake: true }) : it);
         }
       });
       return '<div class="order-group"><h3>' + esc(s.title) + "</h3>" +
@@ -1218,12 +1221,32 @@
       if (!SITE.bookingApi || !iso) return Promise.resolve();
       return fetch(SITE.bookingApi + "/slots?date=" + encodeURIComponent(iso), { cache: "no-store" })
         .then(function (res) { if (!res.ok) throw new Error("bad response"); return res.json(); })
-        .then(function (d) { takenByDate[iso] = d.taken || []; })
+        .then(function (d) { takenByDate[iso] = d.taken || []; cakesLeftByDate[iso] = d.cakeLimit ? d.cakesLeft : null; })
         .catch(function () {});
+    }
+    /* Days with a cheesecake limit (Christmas Eve, ...): say how many are left, or that the day is full */
+    var cakesLeftByDate = {};
+    function cakeLimitText(left) {
+      return left > 0
+        ? "Sorry, only " + left + " cheesecake" + (left === 1 ? " is" : "s are") + " left for that day. Please lower the number of cheesecakes or choose another day."
+        : "Sorry, cheesecakes are sold out for that day. Please choose another day.";
+    }
+    function showCakesLeft() {
+      var iso = dateInput ? dateInput.value : "", el = $("#cake-limit-note");
+      if (!el) {
+        el = document.createElement("p"); el.id = "cake-limit-note"; el.className = "field-hint cake-limit-note"; el.hidden = true;
+        var hint = $("#date-hint"); if (hint && hint.parentNode) hint.parentNode.insertBefore(el, hint.nextSibling);
+      }
+      var left = cakesLeftByDate[iso];
+      el.hidden = left == null;
+      el.textContent = left == null ? "" : left > 0
+        ? "Busy day: only " + left + " cheesecake" + (left === 1 ? "" : "s") + " left for this date."
+        : "Cheesecakes are sold out for this date. Cookies and breads can still be ordered.";
+      el.classList.toggle("is-full", left === 0);
     }
     function refreshTimes() {
       buildTimes();
-      loadTaken(dateInput ? dateInput.value : "").then(buildTimes);
+      loadTaken(dateInput ? dateInput.value : "").then(function () { buildTimes(); showCakesLeft(); });
     }
     /* A delivery holds the time around it (1 hour before to 1 hour after by default), so a delivery
        time is only offered when that whole window is free. The booking service makes the final check. */
@@ -1393,11 +1416,14 @@
     }
 
     /* Booking service: hold a time, then confirm it once the order is sent */
+    function cakeCount() {
+      return lines().reduce(function (n, l) { return n + (l.item && l.item.cake ? l.qty : 0); }, 0);
+    }
     function reserveSlot(date, key, name, kind) {
       return fetch(SITE.bookingApi + "/reserve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: date, time: key, name: name, kind: kind })
+        body: JSON.stringify({ date: date, time: key, name: name, kind: kind, cakes: cakeCount() })
       }).then(function (res) {
         return res.json().then(function (body) { return { status: res.status, body: body }; });
       });
@@ -1483,12 +1509,18 @@
       }
 
       if (SITE.formEndpoint && SITE.bookingApi) {
+        /* Days with a cheesecake limit: stop here if the order has more cheesecakes than are left */
+        var leftToday = cakesLeftByDate[data.date];
+        if (leftToday != null && cakeCount() > leftToday) { say(cakeLimitText(leftToday), "error"); return; }
         /* Hold the chosen time first so two customers can't take the same one */
         var chosen = timeSelect.options[timeSelect.selectedIndex];
         say("Checking your time...", "");
         reserveSlot(data.date, chosen ? chosen.getAttribute("data-key") : "", data.name, mode).then(function (r) {
           if (r.status === 200 && r.body && r.body.token) {
             sendOrder(r.body);
+          } else if (r.status === 409 && r.body && r.body.reason === "cake_limit") {
+            say(cakeLimitText(r.body.left), "error");
+            refreshTimes();
           } else if (r.status === 409) {
             say("Sorry, that time was just taken. Please choose another time.", "error");
             refreshTimes();
